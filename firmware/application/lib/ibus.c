@@ -567,6 +567,11 @@ static void IBusHandleLCMMessage(IBus_t *ibus, uint8_t *pkt)
     ) {
         EventTriggerCallback(IBUS_EVENT_LCM_LIGHT_STATUS, pkt);
     } else if (
+        pkt[IBUS_PKT_DST] == IBUS_DEVICE_RLS &&
+        pkt[IBUS_PKT_CMD] == IBUS_LCM_RLS_STATUS_REQ
+    ) {
+        EventTriggerCallback(IBUS_EVENT_LCM_RLS_STATUS_REQUEST, pkt);
+    } else if (
         pkt[IBUS_PKT_DST] == IBUS_DEVICE_GLO &&
         pkt[IBUS_PKT_CMD] == IBUS_LCM_DIMMER_STATUS
     ) {
@@ -726,6 +731,37 @@ static void IBusHandleNAVMessage(IBus_t *ibus, uint8_t *pkt)
         ibus->moduleStatus.NAV = 1;
         uint8_t detectedModule = pkt[IBUS_PKT_SRC];
         EventTriggerCallback(IBUS_EVENT_MODULE_STATUS_RESP, &detectedModule);
+    }
+}
+
+/**
+ * IBusHandleRLSMessage()
+ *     Description:
+ *         Detect a real light sensor, so that we do not compete with it. We
+ *         also see our own messages here, but those only ever use two states.
+ *         A rain sensor without light sensor does not send the light status.
+ *     Params:
+ *         IBus_t *ibus - The pointer to the IBus_t object
+ *         uint8_t *pkt - The frame received on the IBus
+ *     Returns:
+ *         None
+ */
+static void IBusHandleRLSMessage(IBus_t *ibus, uint8_t *pkt)
+{
+    if (
+        pkt[IBUS_PKT_CMD] != IBUS_RLS_CMD_LIGHT_STATUS ||
+        ibus->moduleStatus.RLS == 1
+    ) {
+        return;
+    }
+    uint8_t light = pkt[IBUS_PKT_DB1];
+    uint8_t reason = pkt[IBUS_PKT_DB2];
+    if (
+        (light != IBUS_RLS_LIGHT_DAY || reason != IBUS_RLS_REASON_DAY) &&
+        (light != IBUS_RLS_LIGHT_NIGHT || reason != IBUS_RLS_REASON_NIGHT)
+    ) {
+        ibus->moduleStatus.RLS = 1;
+        LogInfo(LOG_SOURCE_IBUS, "RLS Detected");
     }
 }
 
@@ -1098,6 +1134,9 @@ void IBusProcess(IBus_t *ibus)
                     }
                     if (srcSystem == IBUS_DEVICE_VM) {
                         IBusHandleVMMessage(ibus, pkt);
+                    }
+                    if (srcSystem == IBUS_DEVICE_RLS) {
+                        IBusHandleRLSMessage(ibus, pkt);
                     }
                     if (srcSystem == IBUS_DEVICE_PDC) {
                         IBusHandlePDCMessage(ibus, pkt);
@@ -3394,6 +3433,34 @@ void IBusCommandLMGetClusterIndicators(IBus_t *ibus)
     );
 }
 
+
+/**
+ * IBusCommandRLSSetLightStatus()
+ *     Description:
+ *        Act as the light sensor, to tell the light module if the lights should
+ *        be on. It only acts on this with the light switch in the AUTO position.
+ *        Raw: E8 05 D0 59 50 00 34
+ *     Params:
+ *         IBus_t *ibus - The pointer to the IBus_t object
+ *         uint8_t isDark - 1 to turn the lights on, 0 to turn them off
+ *     Returns:
+ *         void
+ */
+void IBusCommandRLSSetLightStatus(IBus_t *ibus, uint8_t isDark)
+{
+    uint8_t msg[] = {
+        IBUS_RLS_CMD_LIGHT_STATUS,
+        (isDark == 1) ? IBUS_RLS_LIGHT_NIGHT : IBUS_RLS_LIGHT_DAY,
+        (isDark == 1) ? IBUS_RLS_REASON_NIGHT : IBUS_RLS_REASON_DAY
+    };
+    IBusSendCommand(
+        ibus,
+        IBUS_DEVICE_RLS,
+        IBUS_DEVICE_LCM,
+        msg,
+        sizeof(msg)
+    );
+}
 
 /**
  * IBusCommandLMGetRedundantData()

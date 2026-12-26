@@ -1150,6 +1150,25 @@ void CLIProcess()
                         TimerDelayMicroseconds(250);
                         UtilsSetPinMode(UTILS_PIN_TEL_MUTE, 0);
                     }
+                } else if (UtilsStricmp(msgBuf[1], "AUTOLIGHTS") == 0) {
+                    if (delimCount != 3) {
+                        cmdSuccess = 0;
+                    } else if (UtilsStricmp(msgBuf[2], "ON") == 0) {
+                        cli.ibus->rlsTestMode = IBUS_RLS_TEST_OFF;
+                        ConfigSetSetting(CONFIG_SETTING_AUTO_LIGHTS, CONFIG_SETTING_ON);
+                    } else if (UtilsStricmp(msgBuf[2], "OFF") == 0) {
+                        cli.ibus->rlsTestMode = IBUS_RLS_TEST_OFF;
+                        ConfigSetSetting(CONFIG_SETTING_AUTO_LIGHTS, CONFIG_SETTING_OFF);
+                    } else if (UtilsStricmp(msgBuf[2], "DAY") == 0) {
+                        cli.ibus->rlsTestMode = IBUS_RLS_TEST_DAY;
+                    } else if (UtilsStricmp(msgBuf[2], "NIGHT") == 0) {
+                        cli.ibus->rlsTestMode = IBUS_RLS_TEST_NIGHT;
+                    } else {
+                        cmdSuccess = 0;
+                    }
+                    if (cmdSuccess == 1 && cli.ibus->moduleStatus.RLS == 1) {
+                        CLIWrite("Light sensor detected. Auto lights are not active\r\n");
+                    }
                 } else if (UtilsStricmp(msgBuf[1], "LOCATION") == 0) {
                     cmdSuccess = CLICommandSetLocation(msgBuf, delimCount);
                 } else if (UtilsStricmp(msgBuf[1], "TIME") == 0) {
@@ -1293,6 +1312,8 @@ void CLIProcess()
                 CLIWrite("    GET SUN - Get the vehicle clock, location, sunrise and sunset\r\n");
                 CLIWrite("    GET VIN - Read the stored vehicle VIN\r\n");
                 CLIWrite("    REBOOT - Reboot the device\r\n");
+                CLIWrite("    SET AUTOLIGHTS ON/OFF - Act as the light sensor. Turns the lights on from sunset to sunrise with the light switch in AUTO\r\n");
+                CLIWrite("    SET AUTOLIGHTS DAY/NIGHT - Test the above until the ignition is turned off. Only use this while parked\r\n");
                 CLIWrite("    SET COMFORT BLINKERS x - Set the comfort blinkers between 1 and 8\r\n");
                 CLIWrite("    SET COMFORT LOCK x - Lock the car at the given KM/h. 10, 20 or OFF\r\n");
                 CLIWrite("    SET COMFORT UNLOCK x - Unlock the car at the given ignition position. POS0, POS1 or OFF\r\n");

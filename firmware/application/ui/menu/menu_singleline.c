@@ -27,6 +27,7 @@ static uint8_t SETTINGS_MENU[] = {
     MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS,
     MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS_BULBS,
     MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS_WHEN,
+    MENU_SINGLELINE_SETTING_IDX_AUTO_LIGHTS,
     MENU_SINGLELINE_SETTING_IDX_COMFORT_LOCKS,
     MENU_SINGLELINE_SETTING_IDX_COMFORT_UNLOCK,
     MENU_SINGLELINE_SETTING_IDX_VISUAL_PDC,
@@ -49,6 +50,7 @@ static uint8_t SETTINGS_TO_CONFIG_MAP[] = {
     CONFIG_SETTING_COMFORT_HOME_LIGHTS,
     CONFIG_SETTING_COMFORT_HOME_LIGHTS_BULBS,
     CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN,
+    CONFIG_SETTING_AUTO_LIGHTS,
     CONFIG_SETTING_COMFORT_LOCKS,
     CONFIG_SETTING_COMFORT_UNLOCK,
     CONFIG_SETTING_VISUAL_PDC
@@ -976,6 +978,16 @@ void MenuSingleLineSettingsNextSetting(MenuSingleLineContext_t *context, uint8_t
             MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
         );
     }
+    if (nextMenu == MENU_SINGLELINE_SETTING_IDX_AUTO_LIGHTS) {
+        context->settingValue = ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS);
+        MenuSingleLineSetDisplayText(
+            context,
+            (context->settingValue == CONFIG_SETTING_ON) ?
+                "Auto Lights: Sunset" : "Auto Lights: Off",
+            0,
+            MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
+        );
+    }
     if (nextMenu == MENU_SINGLELINE_SETTING_IDX_ABOUT) {
         char firmwareVersion[6] = {0};
         ConfigGetFirmwareVersionString(firmwareVersion);
@@ -1426,6 +1438,19 @@ void MenuSingleLineSettingsNextValue(MenuSingleLineContext_t *context, uint8_t d
         MenuSingleLineSetDisplayText(
             context,
             MenuSingleLineGetHomeLightsWhenText(context->settingValue),
+            0,
+            MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
+        );
+    }
+    if (context->settingIdx == MENU_SINGLELINE_SETTING_IDX_AUTO_LIGHTS) {
+        if (context->settingValue == CONFIG_SETTING_ON) {
+            context->settingValue = CONFIG_SETTING_OFF;
+        } else {
+            context->settingValue = CONFIG_SETTING_ON;
+        }
+        MenuSingleLineSetDisplayText(
+            context,
+            (context->settingValue == CONFIG_SETTING_ON) ? "Sunset" : "Off",
             0,
             MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
         );

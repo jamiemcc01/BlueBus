@@ -103,6 +103,11 @@ void HandlerIBusInit(HandlerContext_t *context)
         context
     );
     EventRegisterCallback(
+        IBUS_EVENT_LCM_RLS_STATUS_REQUEST,
+        &HandlerIBusLMRLSStatusRequest,
+        context
+    );
+    EventRegisterCallback(
         IBUS_EVENT_REDUNDANT_DATA,
         &HandlerIBusRedundantData,
         context
@@ -434,6 +439,88 @@ static uint8_t HandlerIBusIsDaylight(HandlerContext_t *context)
         )
     );
     return (SunIsDown(&times, dt.hour, dt.min) == 0) ? 1 : 0;
+}
+
+/**
+ * HandlerIBusIsAutoLightsActive()
+ *     Description:
+ *         Check if we should act as the light sensor
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         uint8_t - 1 if we should, 0 if not
+ */
+static uint8_t HandlerIBusIsAutoLightsActive(HandlerContext_t *context)
+{
+    if (
+        context->ibus->ignitionStatus != IBUS_IGNITION_KL15 &&
+        context->ibus->ignitionStatus != IBUS_IGNITION_KL50
+    ) {
+        return 0;
+    }
+    // Never compete with a real light sensor
+    if (context->ibus->moduleStatus.RLS == 1) {
+        return 0;
+    }
+    return (
+        context->ibus->rlsTestMode != IBUS_RLS_TEST_OFF ||
+        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) == CONFIG_SETTING_ON
+    ) ? 1 : 0;
+}
+
+/**
+ * HandlerIBusSendAutoLights()
+ *     Description:
+ *         Tell the light module if it is dark, as the light sensor would. If
+ *         the time or location are unknown, the lights are requested on.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusSendAutoLights(HandlerContext_t *context)
+{
+    uint8_t isDark = 0;
+    if (context->ibus->rlsTestMode != IBUS_RLS_TEST_OFF) {
+        isDark = (context->ibus->rlsTestMode == IBUS_RLS_TEST_NIGHT) ? 1 : 0;
+    } else {
+        isDark = (HandlerIBusIsDaylight(context) == 0) ? 1 : 0;
+    }
+    IBusCommandRLSSetLightStatus(context->ibus, isDark);
+    context->autoLightsWait = HANDLER_AUTO_LIGHTS_INTERVAL;
+}
+
+/**
+ * HandlerIBusUpdateAutoLights()
+ *     Description:
+ *         Periodically send the light sensor status. Runs every second.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusUpdateAutoLights(HandlerContext_t *context)
+{
+    if (HandlerIBusIsAutoLightsActive(context) == 0) {
+        context->autoLightsWait = HANDLER_AUTO_LIGHTS_WAIT_START;
+        return;
+    }
+    if (
+        context->autoLightsWait == HANDLER_AUTO_LIGHTS_WAIT_START &&
+        (
+            context->ibus->obcTimeValid == 0 ||
+            context->ibus->obcDateTime.year < 2020 ||
+            TimerGetMillis() - context->ibus->obcTimeLastUpdate > HANDLER_OBC_TIME_FRESH_MILLIS
+        )
+    ) {
+        IBusCommandIKEGetDateTime(context->ibus);
+    }
+    if (context->autoLightsWait > 0) {
+        context->autoLightsWait--;
+    }
+    if (context->autoLightsWait == 0) {
+        HandlerIBusSendAutoLights(context);
+    }
 }
 
 static void HandlerIBusSwitchUI(HandlerContext_t *context, uint8_t newUi)
@@ -1021,6 +1108,8 @@ void HandlerIBusIKEIgnitionStatus(void *ctx, uint8_t *pkt)
         // If the first bit is set, the key is in position 1 at least, otherwise
         // the ignition is off
         if (ignitionStatus == IBUS_IGNITION_OFF) {
+            // Do not carry a test of the light sensor over to the next drive
+            context->ibus->rlsTestMode = IBUS_RLS_TEST_OFF;
             // Disable Telephone On and Telephone Mute
             UtilsSetPinMode(UTILS_PIN_TEL_ON, 0);
             UtilsSetPinMode(UTILS_PIN_TEL_MUTE, 0);
@@ -1591,6 +1680,24 @@ void HandlerIBusLMDimmerStatus(void *ctx, uint8_t *pkt)
         IBusCommandDIAGetIOStatus(context->ibus, IBUS_DEVICE_LCM);
         context->lmDimmerChecksum = checksum;
         context->lmLastIOStatus = TimerGetMillis();
+    }
+}
+
+/**
+ * HandlerIBusLMRLSStatusRequest()
+ *     Description:
+ *         Respond to the light module when it asks for the light sensor status
+ *     Params:
+ *         void *ctx - The context provided at registration
+ *         uint8_t *pkt - The IBus packet
+ *     Returns:
+ *         void
+ */
+void HandlerIBusLMRLSStatusRequest(void *ctx, uint8_t *pkt)
+{
+    HandlerContext_t *context = (HandlerContext_t *) ctx;
+    if (HandlerIBusIsAutoLightsActive(context) == 1) {
+        HandlerIBusSendAutoLights(context);
     }
 }
 
@@ -2443,6 +2550,7 @@ void HandlerTimerIBusHomeLights(void *ctx)
 void HandlerTimerIBusLightingState(void *ctx)
 {
     HandlerContext_t *context = (HandlerContext_t *) ctx;
+    HandlerIBusUpdateAutoLights(context);
     if (
         (
             context->lmState.blinkMode != HANDLER_LM_COMF_BLINK_OFF ||

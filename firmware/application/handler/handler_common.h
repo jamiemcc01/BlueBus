@@ -57,6 +57,10 @@
 #define HANDLER_INT_LIGHTING_STATE 1000
 #define HANDLER_INT_HOME_LIGHTS_WAIT 500
 #define HANDLER_OBC_TIME_FRESH_MILLIS 90000
+// Seconds between the light sensor messages. The time is requested ahead of
+// the message, when there are this many seconds left
+#define HANDLER_AUTO_LIGHTS_INTERVAL 10
+#define HANDLER_AUTO_LIGHTS_WAIT_START 2
 #define HANDLER_INT_BT_AVRCP_UPDATER 1000
 #define HANDLER_INT_BT_AVRCP_UPDATER_METADATA 250
 #define HANDLER_INT_PROFILE_ERROR 2500
@@ -166,6 +170,7 @@ typedef struct HandlerLightControlStatus_t {
  *  telVolSteps: The number of volume steps we sent to the radio
  *  uiMode:
  *  lmDimmerChecksum:
+ *  autoLightsWait: Seconds until the next light sensor message
  *  telStatus:
  *  gmState:
  *  lmState:
@@ -205,6 +210,7 @@ typedef struct HandlerContext_t {
     uint8_t telVolSteps: 4;
     uint8_t uiMode;
     uint8_t lmDimmerChecksum;
+    uint8_t autoLightsWait;
     uint8_t telStatus;
     HandlerBodyModuleStatus_t gmState;
     HandlerLightControlStatus_t lmState;

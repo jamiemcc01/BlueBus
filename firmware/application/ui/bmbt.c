@@ -1596,9 +1596,12 @@ static void BMBTMenuSettingsTime(BMBTContext_t *context)
         context,
         BMBT_MENU_IDX_SETTINGS_TIME_SOURCE,
         text,
-        (autotime == CONFIG_SETTING_AUTO_TIME_GPS) ? 0 : 5
+        (autotime == CONFIG_SETTING_AUTO_TIME_GPS) ? 0 : 2
     );
 
+    char *autoLightsText = (
+        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) == CONFIG_SETTING_ON
+    ) ? "Lights: Sunset" : "Lights: Off";
     if (autotime == CONFIG_SETTING_AUTO_TIME_GPS) {
         uint8_t dst = ConfigGetTimeDST();
         int16_t off = ConfigGetTimeOffset();
@@ -1627,7 +1630,13 @@ static void BMBTMenuSettingsTime(BMBTContext_t *context)
             context,
             BMBT_MENU_IDX_SETTINGS_TIME_OFFSET,
             text,
-            1
+            0
+        );
+        BMBTGTWriteIndex(
+            context,
+            BMBT_MENU_IDX_SETTINGS_TIME_AUTO_LIGHTS,
+            autoLightsText,
+            0
         );
 
         if (context->ibus->gpsDateTime.year > 0) {
@@ -1669,6 +1678,13 @@ static void BMBTMenuSettingsTime(BMBTContext_t *context)
                 1
             );
         }
+    } else {
+        BMBTGTWriteIndex(
+            context,
+            BMBT_MENU_IDX_SETTINGS_TIME_AUTO_LIGHTS,
+            autoLightsText,
+            2
+        );
     }
 
     // When the home lights may activate. This is not a part of the comfort menu
@@ -2294,6 +2310,12 @@ static void BMBTSettingsUpdateTime(BMBTContext_t *context, uint8_t selectedIdx)
             offset = 1;
         }
         ConfigSetTimeOffsetIndex(offset);
+    } else if (selectedIdx == BMBT_MENU_IDX_SETTINGS_TIME_AUTO_LIGHTS) {
+        uint8_t autoLights = ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS);
+        ConfigSetSetting(
+            CONFIG_SETTING_AUTO_LIGHTS,
+            (autoLights == CONFIG_SETTING_ON) ? CONFIG_SETTING_OFF : CONFIG_SETTING_ON
+        );
     } else if (selectedIdx == BMBT_MENU_IDX_SETTINGS_TIME_HOME_LIGHTS) {
         uint8_t when = ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN);
         if (when == CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT) {

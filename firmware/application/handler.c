@@ -59,6 +59,7 @@ void HandlerInit(BT_t *bt, IBus_t *ibus)
     Context.cdChangerLastStatus = now;
     Context.pdcActive = 0;
     Context.lmLastStatusSet = 0;
+    Context.autoLightsWait = HANDLER_AUTO_LIGHTS_WAIT_START;
     Context.radLastMessage = TimerGetMillis();
     EventRegisterCallback(
         UI_EVENT_CLOSE_CONNECTION,

@@ -39,6 +39,7 @@
 #define IBUS_DEVICE_LCM 0xD0 /* Light control module */
 #define IBUS_DEVICE_IRIS 0xE0 /* Integrated radio information system */
 #define IBUS_DEVICE_ANZV 0xE7 /* Front display */
+#define IBUS_DEVICE_RLS 0xE8 /* Rain / Light sensor */
 #define IBUS_DEVICE_VM 0xED /* Video Module */
 #define IBUS_DEVICE_BMBT 0xF0 /* On-board monitor */
 #define IBUS_DEVICE_LOC 0xFF /* Local */
@@ -284,6 +285,17 @@
 #define IBUS_IKE_OBC_PROPERTY_RANGE 0x06
 #define IBUS_IKE_OBC_PROPERTY_REQUEST_TEXT 0x01
 
+#define IBUS_LCM_RLS_STATUS_REQ 0x56
+#define IBUS_RLS_CMD_LIGHT_STATUS 0x59
+// The light sensor states that we send: The brightest level with the lights off
+// and the darkest level with the lights on, due to twilight
+#define IBUS_RLS_LIGHT_DAY 0x50
+#define IBUS_RLS_REASON_DAY 0x00
+#define IBUS_RLS_LIGHT_NIGHT 0x11
+#define IBUS_RLS_REASON_NIGHT 0x01
+#define IBUS_RLS_TEST_OFF 0
+#define IBUS_RLS_TEST_DAY 1
+#define IBUS_RLS_TEST_NIGHT 2
 #define IBUS_LCM_LIGHT_STATUS_REQ 0x5A
 #define IBUS_LCM_LIGHT_STATUS_RESP 0x5B
 #define IBUS_LCM_DIMMER_STATUS 0x5C
@@ -670,6 +682,7 @@
 #define IBUS_EVENT_RANGE_UPDATE 77
 #define IBUS_EVENT_GT_SCREEN_MODE_SET 78
 #define IBUS_EVENT_RAD_PLAYBACK_CTRL 79
+#define IBUS_EVENT_LCM_RLS_STATUS_REQUEST 80
 #define IBUS_EVENT_GT_SCREEN_BUFFER_WRITE 80
 #define IBUS_EVENT_ZKE_DIAG_ACK 81
 #define IBUS_EVENT_GM_REMOTE_KEY_ENTRY 82
@@ -715,6 +728,7 @@ typedef struct IBusModuleStatus_t {
     uint8_t VM: 1;
     uint8_t PDC: 1;
     uint8_t GM: 1;
+    uint8_t RLS: 1;
 } IBusModuleStatus_t;
 
 /**
@@ -783,6 +797,7 @@ typedef struct IBus_t {
     IBUSPDCStatus_t pdc;
     IBusDateTime_t obcDateTime;
     uint8_t obcTimeValid: 1;
+    uint8_t rlsTestMode: 2;
     uint32_t obcTimeLastUpdate;
     IBusDateTime_t gpsDateTime;
     char telematicsLocale[IBUS_TELEMATICS_LOCATION_LEN];
@@ -861,6 +876,7 @@ void IBusCommandIKENumbericDisplayWrite(IBus_t *, uint8_t, uint8_t);
 void IBusCommandIKENumbericDisplayClear(IBus_t *);
 void IBusCommandLMActivateBulbs(IBus_t *, uint8_t, uint8_t, uint8_t, uint8_t);
 void IBusCommandLMGetClusterIndicators(IBus_t *);
+void IBusCommandRLSSetLightStatus(IBus_t *, uint8_t);
 void IBusCommandLMGetRedundantData(IBus_t *);
 void IBusCommandMIDButtonPress(IBus_t *, uint8_t, uint8_t);
 void IBusCommandMIDDisplayRADTitleText(IBus_t *, char *);

@@ -28,6 +28,7 @@ void HandlerIBusIKESpeedRPMUpdate(void *, uint8_t *);
 void HandlerIBusIKEVehicleConfig(void *, uint8_t *);
 void HandlerIBusLMLightStatus(void *, uint8_t *);
 void HandlerIBusLMDimmerStatus(void *, uint8_t *);
+void HandlerIBusLMRLSStatusRequest(void *, uint8_t *);
 void HandlerIBusLMIdentResponse(void *, uint8_t *);
 void HandlerIBusMFLButton(void *, uint8_t *);
 void HandlerIBusModuleStatusResponse(void *, uint8_t *);
