@@ -380,7 +380,13 @@ static void CLICommandGetSun()
         CLIWrite("Location: Not set. See SET LOCATION\r\n");
     }
     if (hasTime == 0) {
-        CLIWrite("Clock: Unknown. Turn on the ignition and try again\r\n");
+        if (cli.ibus->obcTimeLastUpdate == 0) {
+            CLIWrite("Clock: No response. Turn on the ignition and try again\r\n");
+        } else if (cli.ibus->obcTimeValid == 0) {
+            CLIWrite("Clock: The time is not set. See SET TIME\r\n");
+        } else {
+            CLIWrite("Clock: The date is not set. See SET DATE\r\n");
+        }
     }
     if (hasLocation == 0 || hasTime == 0) {
         return;
@@ -406,6 +412,43 @@ static void CLICommandGetSun()
     CLIWrite("Sunrise: %02d:%02d\r\n", sunrise / 60, sunrise % 60);
     CLIWrite("Sunset: %02d:%02d\r\n", sunset / 60, sunset % 60);
     CLIWrite("Now: %s\r\n", (SunIsDown(&times, dt.hour, dt.min) == 1) ? "Night" : "Day");
+}
+
+/**
+ * CLICommandSetDate()
+ *     Description:
+ *         Parse SET DATE DD MM YYYY and set the date of the IKE
+ *     Params:
+ *         char **msgBuf - The message buffer
+ *         uint8_t delimCount - The number of arguments
+ *     Returns:
+ *         uint8_t - If the command was a success or not
+ */
+static uint8_t CLICommandSetDate(char **msgBuf, uint8_t delimCount)
+{
+    if (delimCount != 5 || msgBuf[4] == 0) {
+        return 0;
+    }
+    long day = strtol(msgBuf[2], 0, 10);
+    long month = strtol(msgBuf[3], 0, 10);
+    long year = strtol(msgBuf[4], 0, 10);
+    if (
+        day < 1 || day > 31 ||
+        month < 1 || month > 12 ||
+        year < 2020 || year > 2099
+    ) {
+        return 0;
+    }
+    // Reject days that do not exist, i.e. February 30th
+    IBusDateTime_t date = {year, month, day, 0, 0, 0};
+    IBusDateTime_t parsed = IBusGetEpochAsDateTime(IBusGetDateTimeAsEpoch(&date));
+    if (parsed.day != day) {
+        return 0;
+    }
+    IBusCommandIKESetDate(cli.ibus, year - 2000, month, day);
+    // Get the updated date, so that it is available right away
+    IBusCommandIKEGetDateTime(cli.ibus);
+    return 1;
 }
 
 /**
@@ -1150,6 +1193,8 @@ void CLIProcess()
                         TimerDelayMicroseconds(250);
                         UtilsSetPinMode(UTILS_PIN_TEL_MUTE, 0);
                     }
+                } else if (UtilsStricmp(msgBuf[1], "DATE") == 0) {
+                    cmdSuccess = CLICommandSetDate(msgBuf, delimCount);
                 } else if (UtilsStricmp(msgBuf[1], "AUTOLIGHTS") == 0) {
                     if (delimCount != 3) {
                         cmdSuccess = 0;
@@ -1318,6 +1363,7 @@ void CLIProcess()
                 CLIWrite("    SET COMFORT LOCK x - Lock the car at the given KM/h. 10, 20 or OFF\r\n");
                 CLIWrite("    SET COMFORT UNLOCK x - Unlock the car at the given ignition position. POS0, POS1 or OFF\r\n");
                 CLIWrite("    SET DAC GAIN xx - Set the PCM5122 gain from 0x00 - 0xCF (higher is lower)\r\n");
+                CLIWrite("    SET DATE DD MM YYYY - Set the IKE Date\r\n");
                 CLIWrite("    SET DSP INPUT ANALOG/DIGITAL/DEFAULT - Set the CD Changer DSP input\r\n");
                 CLIWrite("    SET HEADLESS ON/OFF - Enable or disable support for vehicles without a BMBT (Uncommon -- Do not use unless directed to)\r\n");
                 CLIWrite("    SET IGN ON/OFF/ALWAYSON - Send the ignition status message or configure the BlueBus to assume the ignition is always on\r\n");
