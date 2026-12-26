@@ -1596,7 +1596,7 @@ static void BMBTMenuSettingsTime(BMBTContext_t *context)
         context,
         BMBT_MENU_IDX_SETTINGS_TIME_SOURCE,
         text,
-        (autotime == CONFIG_SETTING_AUTO_TIME_GPS) ? 0 : 6
+        (autotime == CONFIG_SETTING_AUTO_TIME_GPS) ? 0 : 5
     );
 
     if (autotime == CONFIG_SETTING_AUTO_TIME_GPS) {
@@ -1659,18 +1659,37 @@ static void BMBTMenuSettingsTime(BMBTContext_t *context)
                 context,
                 BMBT_MENU_IDX_SETTINGS_TIME_GPSTIME,
                     text,
-                    1
+                    0
                 );
         } else {
             BMBTGTWriteIndex(
                 context,
                 BMBT_MENU_IDX_SETTINGS_TIME_GPSDATE,
                 LocaleGetText(LOCALE_STRING_AUTOTIME_NOSIGNAL),
-                2
+                1
             );
         }
     }
 
+    // When the home lights may activate. This is not a part of the comfort menu
+    // as there are no more indexes available there
+    ConfigLocation_t location;
+    char *homeLightsText = "Home: Always";
+    if (
+        ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN) ==
+        CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT
+    ) {
+        homeLightsText = "Home: Night";
+        if (ConfigGetLocation(&location) == 0) {
+            homeLightsText = "Home: No Loc.";
+        }
+    }
+    BMBTGTWriteIndex(
+        context,
+        BMBT_MENU_IDX_SETTINGS_TIME_HOME_LIGHTS,
+        homeLightsText,
+        0
+    );
     BMBTGTWriteIndex(context, BMBT_MENU_IDX_BACK, LocaleGetText(LOCALE_STRING_BACK), 0);
     BMBTGTBufferFlush(context);
     context->menu = BMBT_MENU_SETTINGS_TIME;
@@ -2275,6 +2294,14 @@ static void BMBTSettingsUpdateTime(BMBTContext_t *context, uint8_t selectedIdx)
             offset = 1;
         }
         ConfigSetTimeOffsetIndex(offset);
+    } else if (selectedIdx == BMBT_MENU_IDX_SETTINGS_TIME_HOME_LIGHTS) {
+        uint8_t when = ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN);
+        if (when == CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT) {
+            when = CONFIG_SETTING_HOME_LIGHTS_WHEN_ALWAYS;
+        } else {
+            when = CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT;
+        }
+        ConfigSetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN, when);
     }
     if (selectedIdx != BMBT_MENU_IDX_BACK) {
         BMBTMenuSettingsTime(context);

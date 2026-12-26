@@ -541,7 +541,7 @@ void HandlerBTDeviceLinkConnected(void *ctx, uint8_t *data)
                     BC127CommandATSet(context->bt, "CLIP", "1");
                     // Request the date and time
                     // NOTE: This is only compatible with iOS at this time
-                    if (ConfigGetSetting(CONFIG_SETTING_AUTO_TIME) == CONFIG_SETTING_AUTO_TIME_PHONE) {
+                    if (ConfigGetTimeSource() == CONFIG_SETTING_AUTO_TIME_PHONE) {
                         BC127CommandAT(context->bt, "+CCLK?");
                     }
                     if (context->bt->activeDevice.hfpId != 0 &&
@@ -678,7 +678,7 @@ void HandlerBTPlaybackStatus(void *ctx, uint8_t *data)
 void HandlerBTTimeUpdate(void *ctx, uint8_t *dt)
 {
     HandlerContext_t *context = (HandlerContext_t *) ctx;
-    if (ConfigGetSetting(CONFIG_SETTING_AUTO_TIME) != CONFIG_SETTING_AUTO_TIME_PHONE) {
+    if (ConfigGetTimeSource() != CONFIG_SETTING_AUTO_TIME_PHONE) {
         return;
     }
     // If it's the first second of the minute, use the time update

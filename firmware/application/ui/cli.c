@@ -15,6 +15,7 @@
 #include "../lib/bt.h"
 #include "../lib/char_queue.h"
 #include "../lib/config.h"
+#include "../lib/sun.h"
 #include "../lib/event.h"
 #include "../lib/i2c.h"
 #include "../lib/log.h"
@@ -356,6 +357,111 @@ void CLICommandBTBC127(char **msgBuf, uint8_t *cmdSuccess, uint8_t delimCount)
     } else {
         *cmdSuccess = 0;
     }
+}
+
+/**
+ * CLICommandGetSun()
+ *     Description:
+ *         Print the clock, location, sunrise and sunset. The current time is
+ *         requested from the IKE, so that running the command again shows it
+ *     Params:
+ *         void
+ *     Returns:
+ *         void
+ */
+static void CLICommandGetSun()
+{
+    ConfigLocation_t location;
+    IBusDateTime_t dt;
+    uint8_t hasLocation = ConfigGetLocation(&location);
+    uint8_t hasTime = IBusGetOBCDateTime(cli.ibus, &dt);
+    IBusCommandIKEGetDateTime(cli.ibus);
+    if (hasLocation == 0) {
+        CLIWrite("Location: Not set. See SET LOCATION\r\n");
+    }
+    if (hasTime == 0) {
+        CLIWrite("Clock: Unknown. Turn on the ignition and try again\r\n");
+    }
+    if (hasLocation == 0 || hasTime == 0) {
+        return;
+    }
+    int16_t utcOffset = location.utcOffset + SunGetDSTOffset(
+        location.dstRule,
+        dt.year,
+        dt.month,
+        dt.day
+    );
+    SunTimes_t times = SunGetTimes(
+        dt.year,
+        dt.month,
+        dt.day,
+        location.latitude,
+        location.longitude,
+        utcOffset
+    );
+    int16_t sunrise = (times.noon - times.halfDay + 1440) % 1440;
+    int16_t sunset = (times.noon + times.halfDay) % 1440;
+    CLIWrite("Clock: %u-%02d-%02d %02d:%02d\r\n", dt.year, dt.month, dt.day, dt.hour, dt.min);
+    CLIWrite("Location: %d %d UTC %+d minutes\r\n", location.latitude, location.longitude, utcOffset);
+    CLIWrite("Sunrise: %02d:%02d\r\n", sunrise / 60, sunrise % 60);
+    CLIWrite("Sunset: %02d:%02d\r\n", sunset / 60, sunset % 60);
+    CLIWrite("Now: %s\r\n", (SunIsDown(&times, dt.hour, dt.min) == 1) ? "Night" : "Day");
+}
+
+/**
+ * CLICommandSetLocation()
+ *     Description:
+ *         Parse SET LOCATION <lat> <lon> <utc> <dst>
+ *     Params:
+ *         char **msgBuf - The message buffer
+ *         uint8_t delimCount - The number of arguments
+ *     Returns:
+ *         uint8_t - If the command was a success or not
+ */
+static uint8_t CLICommandSetLocation(char **msgBuf, uint8_t delimCount)
+{
+    if (delimCount != 6 || msgBuf[5] == 0) {
+        return 0;
+    }
+    char *end;
+    // Fractions of a degree are dropped
+    long latitude = strtol(msgBuf[2], &end, 10);
+    if (end == msgBuf[2]) {
+        return 0;
+    }
+    long longitude = strtol(msgBuf[3], &end, 10);
+    if (end == msgBuf[3]) {
+        return 0;
+    }
+    long utcOffset = strtol(msgBuf[4], &end, 10) * 60;
+    if (end == msgBuf[4]) {
+        return 0;
+    }
+    if (*end == ':') {
+        long minutes = strtol(end + 1, 0, 10);
+        if (minutes < 0 || minutes > 59) {
+            return 0;
+        }
+        utcOffset += (msgBuf[4][0] == '-') ? -minutes : minutes;
+    }
+    uint8_t dstRule = SUN_DST_NONE;
+    if (UtilsStricmp(msgBuf[5], "EU") == 0) {
+        dstRule = SUN_DST_EU;
+    } else if (UtilsStricmp(msgBuf[5], "US") == 0) {
+        dstRule = SUN_DST_US;
+    } else if (UtilsStricmp(msgBuf[5], "OFF") != 0) {
+        return 0;
+    }
+    if (
+        latitude < -90 || latitude > 90 ||
+        longitude < -180 || longitude > 180 ||
+        utcOffset < -720 || utcOffset > 840
+    ) {
+        return 0;
+    }
+    ConfigSetLocationCoordinates(latitude, longitude);
+    ConfigSetLocationUTCOffset(utcOffset, dstRule);
+    return 1;
 }
 
 /**
@@ -788,6 +894,8 @@ void CLIProcess()
                     } else {
                         CLIWrite("Self Play: Off\r\n");
                     }
+                } else if (UtilsStricmp(msgBuf[1], "SUN") == 0) {
+                    CLICommandGetSun();
                 } else if (UtilsStricmp(msgBuf[1], "VIN") == 0) {
                     // Get VIN
                     uint8_t currentVehicleId[5] = {};
@@ -1042,8 +1150,23 @@ void CLIProcess()
                         TimerDelayMicroseconds(250);
                         UtilsSetPinMode(UTILS_PIN_TEL_MUTE, 0);
                     }
+                } else if (UtilsStricmp(msgBuf[1], "LOCATION") == 0) {
+                    cmdSuccess = CLICommandSetLocation(msgBuf, delimCount);
                 } else if (UtilsStricmp(msgBuf[1], "TIME") == 0) {
-                    if (delimCount == 4) {
+                    if (delimCount == 3 && UtilsStricmp(msgBuf[2], "PHONE") == 0) {
+                        // Only the BC127 can request the time from the phone
+                        if (cli.bt->type == BT_BTM_TYPE_BC127) {
+                            ConfigSetTimeSource(CONFIG_SETTING_AUTO_TIME_PHONE);
+                            BC127CommandAT(cli.bt, "+CCLK?");
+                        } else {
+                            CLIWrite("Not supported by this Bluetooth module\r\n");
+                            cmdSuccess = 0;
+                        }
+                    } else if (delimCount == 3 && UtilsStricmp(msgBuf[2], "GPS") == 0) {
+                        ConfigSetTimeSource(CONFIG_SETTING_AUTO_TIME_GPS);
+                    } else if (delimCount == 3 && UtilsStricmp(msgBuf[2], "OFF") == 0) {
+                        ConfigSetTimeSource(CONFIG_SETTING_OFF);
+                    } else if (delimCount == 4) {
                         uint8_t hour = UtilsStrToInt(msgBuf[2]);
                         uint8_t minutes = UtilsStrToInt(msgBuf[3]);
                         IBusCommandIKESetTime(cli.ibus, hour, minutes);
@@ -1167,6 +1290,7 @@ void CLIProcess()
                 CLIWrite("    GET IBUS - Get debug info from the IBus\r\n");
                 CLIWrite("    GET UI - Get the current UI Mode\r\n");
                 CLIWrite("    GET I2S - Read the WM8804 INT/SPD Status registers\r\n");
+                CLIWrite("    GET SUN - Get the vehicle clock, location, sunrise and sunset\r\n");
                 CLIWrite("    GET VIN - Read the stored vehicle VIN\r\n");
                 CLIWrite("    REBOOT - Reboot the device\r\n");
                 CLIWrite("    SET COMFORT BLINKERS x - Set the comfort blinkers between 1 and 8\r\n");
@@ -1176,10 +1300,13 @@ void CLIProcess()
                 CLIWrite("    SET DSP INPUT ANALOG/DIGITAL/DEFAULT - Set the CD Changer DSP input\r\n");
                 CLIWrite("    SET HEADLESS ON/OFF - Enable or disable support for vehicles without a BMBT (Uncommon -- Do not use unless directed to)\r\n");
                 CLIWrite("    SET IGN ON/OFF/ALWAYSON - Send the ignition status message or configure the BlueBus to assume the ignition is always on\r\n");
+                CLIWrite("    SET LOCATION <lat> <lon> <utc> <dst> - Set the location for the sunset, i.e. 51 -1 0 EU\r\n");
+                CLIWrite("        lat / lon in degrees, utc in hours without DST (h or h:mm), dst is EU, US or OFF\r\n");
                 CLIWrite("    SET LOG x ON/OFF - Change logging for x (BT, IBUS, SYS, UI)\r\n");
                 CLIWrite("    SET PWROFF ON/OFF - Enable or disable auto power off\r\n");
                 CLIWrite("    SET TEL ON/OFF - Enable/Disable output as the TCU\r\n");
                 CLIWrite("    SET TIME HH MM - Set the IKE Time\r\n");
+                CLIWrite("    SET TIME PHONE/GPS/OFF - Set the IKE Time automatically. PHONE requires an iPhone\r\n");
                 CLIWrite("    SET UI x - Set the UI to x, where x:\r\n");
                 CLIWrite("        x = 1. CD53 (Business Radio)\r\n");
                 CLIWrite("        x = 2. BMBT (Navigation)\r\n");

@@ -26,6 +26,7 @@ static uint8_t SETTINGS_MENU[] = {
     MENU_SINGLELINE_SETTING_IDX_PARK_LIGHTS,
     MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS,
     MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS_BULBS,
+    MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS_WHEN,
     MENU_SINGLELINE_SETTING_IDX_COMFORT_LOCKS,
     MENU_SINGLELINE_SETTING_IDX_COMFORT_UNLOCK,
     MENU_SINGLELINE_SETTING_IDX_VISUAL_PDC,
@@ -47,6 +48,7 @@ static uint8_t SETTINGS_TO_CONFIG_MAP[] = {
     CONFIG_SETTING_COMFORT_PARKING_LAMPS,
     CONFIG_SETTING_COMFORT_HOME_LIGHTS,
     CONFIG_SETTING_COMFORT_HOME_LIGHTS_BULBS,
+    CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN,
     CONFIG_SETTING_COMFORT_LOCKS,
     CONFIG_SETTING_COMFORT_UNLOCK,
     CONFIG_SETTING_VISUAL_PDC
@@ -72,6 +74,25 @@ static char *HOME_BULBS_TEXT[] = {
     "Hi+Lo+Fog",
     "All Lights"
 };
+
+/**
+ * MenuSingleLineGetHomeLightsWhenText()
+ *     Description:
+ *         Get the text for when the home lights are allowed to activate. Tell
+ *         the user if we cannot calculate the sunset without a location.
+ *     Params:
+ *         uint8_t value - The CONFIG_SETTING_HOME_LIGHTS_WHEN_* value
+ *     Returns:
+ *         char * - The text
+ */
+static char *MenuSingleLineGetHomeLightsWhenText(uint8_t value)
+{
+    ConfigLocation_t location;
+    if (value != CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT) {
+        return "Always";
+    }
+    return (ConfigGetLocation(&location) == 1) ? "Night" : "Night (Set Location)";
+}
 
 /**
  * MenuSingleLineInit()
@@ -939,6 +960,22 @@ void MenuSingleLineSettingsNextSetting(MenuSingleLineContext_t *context, uint8_t
             MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
         );
     }
+    if (nextMenu == MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS_WHEN) {
+        context->settingValue = ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN);
+        char whenText[34] = {0};
+        snprintf(
+            whenText,
+            34,
+            "Home Time: %s",
+            MenuSingleLineGetHomeLightsWhenText(context->settingValue)
+        );
+        MenuSingleLineSetDisplayText(
+            context,
+            whenText,
+            0,
+            MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
+        );
+    }
     if (nextMenu == MENU_SINGLELINE_SETTING_IDX_ABOUT) {
         char firmwareVersion[6] = {0};
         ConfigGetFirmwareVersionString(firmwareVersion);
@@ -1376,6 +1413,19 @@ void MenuSingleLineSettingsNextValue(MenuSingleLineContext_t *context, uint8_t d
         MenuSingleLineSetDisplayText(
             context,
             HOME_BULBS_TEXT[context->settingValue],
+            0,
+            MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
+        );
+    }
+    if (context->settingIdx == MENU_SINGLELINE_SETTING_IDX_HOME_LIGHTS_WHEN) {
+        if (context->settingValue == CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT) {
+            context->settingValue = CONFIG_SETTING_HOME_LIGHTS_WHEN_ALWAYS;
+        } else {
+            context->settingValue = CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT;
+        }
+        MenuSingleLineSetDisplayText(
+            context,
+            MenuSingleLineGetHomeLightsWhenText(context->settingValue),
             0,
             MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
         );

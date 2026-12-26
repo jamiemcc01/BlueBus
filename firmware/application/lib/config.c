@@ -9,6 +9,9 @@
 #include "utils.h"
 #include <stdio.h>
 
+#define CONFIG_LOCATION_LATITUDE_BIAS 91
+#define CONFIG_LOCATION_UTC_OFFSET_BIAS 64
+
 uint8_t CONFIG_SETTING_CACHE[CONFIG_SETTING_CACHE_SIZE] = {0};
 uint8_t CONFIG_VALUE_CACHE[CONFIG_VALUE_CACHE_SIZE] = {0};
 
@@ -360,6 +363,31 @@ uint8_t ConfigGetLightingFeaturesActive()
 uint8_t ConfigGetLMVariant()
 {
     return ConfigGetByte(CONFIG_LM_VARIANT_ADDRESS);
+}
+
+/**
+ * ConfigGetLocation()
+ *     Description:
+ *         Get the location used to calculate sunrise and sunset. Both the
+ *         latitude and UTC offset are stored with a bias so that 0x00 is unset.
+ *     Params:
+ *         ConfigLocation_t *location - The location to populate
+ *     Returns:
+ *         uint8_t - 1 if the location is complete, 0 if any of it is not set
+ */
+uint8_t ConfigGetLocation(ConfigLocation_t *location)
+{
+    uint8_t latitude = ConfigGetSetting(CONFIG_SETTING_LOCATION_LATITUDE);
+    uint8_t utcOffset = ConfigGetSetting(CONFIG_SETTING_LOCATION_UTC_OFFSET);
+    uint8_t flags = ConfigGetSetting(CONFIG_SETTING_LOCATION_FLAGS);
+    location->latitude = (int16_t) latitude - CONFIG_LOCATION_LATITUDE_BIAS;
+    location->longitude = ConfigGetSetting(CONFIG_SETTING_LOCATION_LONGITUDE);
+    if ((flags & CONFIG_SETTING_LOCATION_WEST) != 0) {
+        location->longitude = -location->longitude;
+    }
+    location->utcOffset = ((int16_t) utcOffset - CONFIG_LOCATION_UTC_OFFSET_BIAS) * 15;
+    location->dstRule = flags & CONFIG_SETTING_LOCATION_DST_RULE;
+    return (latitude != 0 && utcOffset != 0) ? 1 : 0;
 }
 
 /**
@@ -842,6 +870,60 @@ void ConfigSetIKEType(uint8_t ikeType)
 void ConfigSetLMVariant(uint8_t variant)
 {
     ConfigSetByte(CONFIG_LM_VARIANT_ADDRESS, variant);
+}
+
+/**
+ * ConfigSetLocationCoordinates()
+ *     Description:
+ *         Set the location used to calculate sunrise and sunset. The EEPROM is
+ *         only written to when the location changes.
+ *     Params:
+ *         int16_t latitude - Whole degrees. North is positive
+ *         int16_t longitude - Whole degrees. East is positive
+ *     Returns:
+ *         void
+ */
+void ConfigSetLocationCoordinates(int16_t latitude, int16_t longitude)
+{
+    uint8_t flags = ConfigGetSetting(CONFIG_SETTING_LOCATION_FLAGS);
+    uint8_t newFlags = flags & CONFIG_SETTING_LOCATION_DST_RULE;
+    uint8_t newLatitude = latitude + CONFIG_LOCATION_LATITUDE_BIAS;
+    if (longitude < 0) {
+        newFlags |= CONFIG_SETTING_LOCATION_WEST;
+        longitude = -longitude;
+    }
+    if (ConfigGetSetting(CONFIG_SETTING_LOCATION_LATITUDE) != newLatitude) {
+        ConfigSetSetting(CONFIG_SETTING_LOCATION_LATITUDE, newLatitude);
+    }
+    if (ConfigGetSetting(CONFIG_SETTING_LOCATION_LONGITUDE) != longitude) {
+        ConfigSetSetting(CONFIG_SETTING_LOCATION_LONGITUDE, longitude);
+    }
+    if (flags != newFlags) {
+        ConfigSetSetting(CONFIG_SETTING_LOCATION_FLAGS, newFlags);
+    }
+}
+
+/**
+ * ConfigSetLocationUTCOffset()
+ *     Description:
+ *         Set the UTC offset of the vehicle clock
+ *     Params:
+ *         int16_t utcOffset - Minutes that the clock is ahead of UTC
+ *         uint8_t dstRule - The SUN_DST_* rule to apply on top of the offset
+ *     Returns:
+ *         void
+ */
+void ConfigSetLocationUTCOffset(int16_t utcOffset, uint8_t dstRule)
+{
+    uint8_t flags = ConfigGetSetting(CONFIG_SETTING_LOCATION_FLAGS);
+    ConfigSetSetting(
+        CONFIG_SETTING_LOCATION_FLAGS,
+        (flags & CONFIG_SETTING_LOCATION_WEST) | dstRule
+    );
+    ConfigSetSetting(
+        CONFIG_SETTING_LOCATION_UTC_OFFSET,
+        utcOffset / 15 + CONFIG_LOCATION_UTC_OFFSET_BIAS
+    );
 }
 
 /**

@@ -54,6 +54,11 @@
 #define CONFIG_SETTING_COMFORT_AUTOZOOM_ADDRESS 0x2C
 #define CONFIG_SETTING_VISUAL_PDC_ADDRESS 0x2D
 #define CONFIG_SETTING_NAV_ADDRESS 0x2E
+#define CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN_ADDRESS 0x2F
+#define CONFIG_SETTING_LOCATION_LATITUDE_ADDRESS 0x30
+#define CONFIG_SETTING_LOCATION_LONGITUDE_ADDRESS 0x31
+#define CONFIG_SETTING_LOCATION_FLAGS_ADDRESS 0x32
+#define CONFIG_SETTING_LOCATION_UTC_OFFSET_ADDRESS 0x33
 /* Config 0x36 - 0x3F: Telephony Settings */
 #define CONFIG_SETTING_HFP_ADDRESS 0x36
 #define CONFIG_SETTING_DAC_TEL_TCU_MODE_VOL_ADDRESS 0x37
@@ -161,6 +166,10 @@
 #define CONFIG_SETTING_HOME_LIGHTS_FOLLOW 0x01
 #define CONFIG_SETTING_HOME_LIGHTS_WELCOME 0x02
 #define CONFIG_SETTING_HOME_LIGHTS_BOTH 0x03
+#define CONFIG_SETTING_HOME_LIGHTS_WHEN_ALWAYS 0x00
+#define CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT 0x01
+#define CONFIG_SETTING_LOCATION_DST_RULE 0b00000011
+#define CONFIG_SETTING_LOCATION_WEST 0b10000000
 // CONFIG_SETTING_COMFORT_HOME_LIGHTS_BULBS stores a bitmask of the
 // IBUS_LM_HOME_BULB_* values. 0x00 (unset) = High Beam
 
@@ -194,6 +203,11 @@
 #define CONFIG_SETTING_VISUAL_PDC CONFIG_SETTING_VISUAL_PDC_ADDRESS
 #define CONFIG_SETTING_NAV CONFIG_SETTING_NAV_ADDRESS
 #define CONFIG_SETTING_AUTO_TIME CONFIG_SETTING_AUTO_TIME_ADDRESS
+#define CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN_ADDRESS
+#define CONFIG_SETTING_LOCATION_LATITUDE CONFIG_SETTING_LOCATION_LATITUDE_ADDRESS
+#define CONFIG_SETTING_LOCATION_LONGITUDE CONFIG_SETTING_LOCATION_LONGITUDE_ADDRESS
+#define CONFIG_SETTING_LOCATION_FLAGS CONFIG_SETTING_LOCATION_FLAGS_ADDRESS
+#define CONFIG_SETTING_LOCATION_UTC_OFFSET CONFIG_SETTING_LOCATION_UTC_OFFSET_ADDRESS
 /* Config 0x36 - 0x3E: Telephony Settings */
 #define CONFIG_SETTING_HFP CONFIG_SETTING_HFP_ADDRESS
 #define CONFIG_SETTING_DAC_TEL_TCU_MODE_VOL CONFIG_SETTING_DAC_TEL_TCU_MODE_VOL_ADDRESS
@@ -227,6 +241,20 @@
 #define CONFIG_SETTING_CACHE_SIZE CONFIG_SETTING_END_ADDRESS
 #define CONFIG_VALUE_CACHE_SIZE (CONFIG_VALUE_END_ADDRESS - CONFIG_VALUE_START_ADDRESS + 1)
 
+/**
+ * ConfigLocation_t
+ *     latitude: Whole degrees. North is positive
+ *     longitude: Whole degrees. East is positive
+ *     utcOffset: Minutes that the clock is ahead of UTC, without the DST rule
+ *     dstRule: The SUN_DST_* rule to apply on top of the UTC offset
+ */
+typedef struct ConfigLocation_t {
+    int16_t latitude;
+    int16_t longitude;
+    int16_t utcOffset;
+    uint8_t dstRule;
+} ConfigLocation_t;
+
 uint16_t ConfigGetBC127BootFailures();
 void ConfigGetBTDeviceName(char *);
 uint8_t ConfigGetBuildWeek();
@@ -243,6 +271,7 @@ void ConfigGetFirmwareVersionString(char *);
 uint8_t ConfigGetIKEType();
 uint8_t ConfigGetLightingFeaturesActive();
 uint8_t ConfigGetLMVariant();
+uint8_t ConfigGetLocation(ConfigLocation_t *);
 uint8_t ConfigGetLog(uint8_t);
 uint8_t ConfigGetNavType();
 uint16_t ConfigGetSerialNumber();
@@ -272,6 +301,8 @@ void ConfigSetDistUnit(uint8_t);
 void ConfigSetFirmwareVersion(uint8_t, uint8_t, uint8_t);
 void ConfigSetIKEType(uint8_t);
 void ConfigSetLMVariant(uint8_t);
+void ConfigSetLocationCoordinates(int16_t, int16_t);
+void ConfigSetLocationUTCOffset(int16_t, uint8_t);
 void ConfigSetLog(uint8_t, uint8_t);
 void ConfigSetSetting(uint8_t, uint8_t);
 void ConfigSetString(uint8_t, char *, uint8_t);

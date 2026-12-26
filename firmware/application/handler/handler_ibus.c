@@ -14,6 +14,7 @@
 #include "../lib/config.h"
 #include "../lib/event.h"
 #include "../lib/log.h"
+#include "../lib/sun.h"
 #include "../lib/timer.h"
 #include "../ui/bmbt.h"
 #include "../ui/cd53.h"
@@ -69,6 +70,11 @@ void HandlerIBusInit(HandlerContext_t *context)
     EventRegisterCallback(
         IBUS_EVENT_GT_DIA_OS_IDENTITY_RESPONSE,
         &HandlerIBusGTDIAOSIdentityResponse,
+        context
+    );
+    EventRegisterCallback(
+        IBUS_EVENT_GT_TELEMATICS_DATA,
+        &HandlerIBusGTTelematicsData,
         context
     );
     EventRegisterCallback(
@@ -359,6 +365,75 @@ static void HandlerIBusLMActivateBulbs(
             ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_BULBS)
         );
     }
+}
+
+/**
+ * HandlerIBusLMRequestHomeLights()
+ *     Description:
+ *         Activate the home lights. If they are restricted to the night, ask
+ *         for the current time first and decide shortly after.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *         uint8_t mode - IBUS_LM_HOME_WELCOME or IBUS_LM_HOME_FOLLOW
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusLMRequestHomeLights(HandlerContext_t *context, uint8_t mode)
+{
+    context->lmState.homeLightsPending = mode;
+    if (
+        ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN) !=
+        CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT
+    ) {
+        HandlerTimerIBusHomeLights(context);
+        return;
+    }
+    // Our copy of the time may be old, as the IKE does not update it while
+    // the vehicle is parked
+    IBusCommandIKEGetDateTime(context->ibus);
+    TimerUnregisterScheduledTask(&HandlerTimerIBusHomeLights);
+    TimerRegisterScheduledTask(
+        &HandlerTimerIBusHomeLights,
+        context,
+        HANDLER_INT_HOME_LIGHTS_WAIT
+    );
+}
+
+/**
+ * HandlerIBusIsDaylight()
+ *     Description:
+ *         Check if the sun is up at the configured location
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         uint8_t - 1 if the sun is known to be up. 0 if it is not, or if the
+ *         location or the time are not known
+ */
+static uint8_t HandlerIBusIsDaylight(HandlerContext_t *context)
+{
+    ConfigLocation_t location;
+    IBusDateTime_t dt;
+    if (
+        ConfigGetLocation(&location) == 0 ||
+        IBusGetOBCDateTime(context->ibus, &dt) == 0
+    ) {
+        LogInfo(LOG_SOURCE_SYSTEM, "Handler: Location or time unknown");
+        return 0;
+    }
+    SunTimes_t times = SunGetTimes(
+        dt.year,
+        dt.month,
+        dt.day,
+        location.latitude,
+        location.longitude,
+        location.utcOffset + SunGetDSTOffset(
+            location.dstRule,
+            dt.year,
+            dt.month,
+            dt.day
+        )
+    );
+    return (SunIsDown(&times, dt.hour, dt.min) == 0) ? 1 : 0;
 }
 
 static void HandlerIBusSwitchUI(HandlerContext_t *context, uint8_t newUi)
@@ -747,8 +822,7 @@ void HandlerIBusGMRemoteKeyEntry(void *ctx, uint8_t *pkt)
             homeLights == CONFIG_SETTING_HOME_LIGHTS_BOTH
         )
     ) {
-        LogInfo(LOG_SOURCE_SYSTEM, "Handler: WHL: On");
-        HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_WELCOME);
+        HandlerIBusLMRequestHomeLights(context, IBUS_LM_HOME_WELCOME);
     }
 }
 
@@ -782,6 +856,9 @@ void HandlerIBusGMDoorsFlapsStatusResponse(void *ctx, uint8_t *pkt)
         context->gmState.doorsLocked = 0;
     }
     // Terminate Welcome Home lights when the driver door opens
+    if (pkt[IBUS_PKT_DB1] & 0x01) {
+        context->lmState.homeLightsPending = IBUS_LM_HOME_OFF;
+    }
     if (
         context->lmState.homeLightsMode == IBUS_LM_HOME_WELCOME &&
         (pkt[IBUS_PKT_DB1] & 0x01)
@@ -796,8 +873,7 @@ void HandlerIBusGMDoorsFlapsStatusResponse(void *ctx, uint8_t *pkt)
         (pkt[IBUS_PKT_DB1] & 0x01)
     ) {
         context->lmState.homeLightsArmed = 0;
-        LogInfo(LOG_SOURCE_SYSTEM, "Handler: FMHL: On");
-        HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_FOLLOW);
+        HandlerIBusLMRequestHomeLights(context, IBUS_LM_HOME_FOLLOW);
     }
 }
 
@@ -881,6 +957,45 @@ void HandlerIBusGTDIAOSIdentityResponse(void *ctx, uint8_t *pkt)
     } else {
         LogError("Unable to identify GT OS: %s", navigationOS);
     }
+}
+
+/**
+ * HandlerIBusGTTelematicsData()
+ *     Description:
+ *         Store the location that the navigation computer reports, so that we
+ *         can calculate sunrise and sunset
+ *     Params:
+ *         void *ctx - The context provided at registration
+ *         uint8_t *pkt - The IBus packet
+ *     Returns:
+ *         void
+ */
+void HandlerIBusGTTelematicsData(void *ctx, uint8_t *pkt)
+{
+    if (pkt[IBUS_PKT_CMD] != IBUS_CMD_GT_TELEMATICS_COORDINATES) {
+        return;
+    }
+    int16_t latitude = (
+        (pkt[IBUS_PKT_DB2] & 0x0F) * 100 + UTILS_UNPACK_8BCD(pkt[IBUS_PKT_DB3])
+    );
+    int16_t longitude = (
+        (pkt[IBUS_PKT_DB7] & 0x0F) * 100 + UTILS_UNPACK_8BCD(pkt[IBUS_PKT_DB8])
+    );
+    // Ignore invalid coordinates and the lack of a GPS fix
+    if (
+        latitude > 90 ||
+        longitude > 180 ||
+        (latitude == 0 && longitude == 0)
+    ) {
+        return;
+    }
+    if ((pkt[IBUS_PKT_DB6] & 0x01) != 0) {
+        latitude = -latitude;
+    }
+    if ((pkt[IBUS_PKT_DB11] & 0x01) != 0) {
+        longitude = -longitude;
+    }
+    ConfigSetLocationCoordinates(latitude, longitude);
 }
 
 /**
@@ -981,6 +1096,7 @@ void HandlerIBusIKEIgnitionStatus(void *ctx, uint8_t *pkt)
             ignitionStatus != IBUS_IGNITION_OFF
         ) {
             // Cancel any active home lights
+            context->lmState.homeLightsPending = IBUS_LM_HOME_OFF;
             if (context->lmState.homeLightsMode != IBUS_LM_HOME_OFF) {
                 HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_OFF);
             }
@@ -1600,6 +1716,59 @@ void HandlerIBusModuleStatusRequest(void *ctx, uint8_t *pkt)
 }
 
 /**
+ * HandlerIBusUpdateUTCOffset()
+ *     Description:
+ *         Compare the vehicle clock to the GPS time to find how far ahead of
+ *         UTC it is. This keeps up with DST, however the clock is set.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusUpdateUTCOffset(HandlerContext_t *context)
+{
+    IBusDateTime_t dt;
+    if (
+        context->ibus->gpsDateTime.year < 2020 ||
+        HandlerIBusGetIsIgnitionStatusOn(context) == 0
+    ) {
+        return;
+    }
+    if (
+        IBusGetOBCDateTime(context->ibus, &dt) == 0 ||
+        TimerGetMillis() - context->ibus->obcTimeLastUpdate > HANDLER_OBC_TIME_FRESH_MILLIS
+    ) {
+        // Use the response for the next GPS time update
+        IBusCommandIKEGetDateTime(context->ibus);
+        return;
+    }
+    int32_t offset = (int32_t) (
+        IBusGetDateTimeAsEpoch(&dt) -
+        IBusGetDateTimeAsEpoch(&context->ibus->gpsDateTime)
+    ) / 60;
+    // Ignore the GPS time if it is not plausible (UTC-12 to UTC+14)
+    if (offset < -727 || offset > 847) {
+        return;
+    }
+    // Round to the closest quarter of an hour
+    offset = ((offset + 1447) / 15 - 96) * 15;
+    ConfigLocation_t location;
+    ConfigGetLocation(&location);
+    int16_t currentOffset = location.utcOffset + SunGetDSTOffset(
+        location.dstRule,
+        dt.year,
+        dt.month,
+        dt.day
+    );
+    if (
+        currentOffset != offset ||
+        ConfigGetSetting(CONFIG_SETTING_LOCATION_UTC_OFFSET) == 0
+    ) {
+        ConfigSetLocationUTCOffset(offset, SUN_DST_NONE);
+    }
+}
+
+/**
  * HandlerIBusNavGPSDatetimeUpdate()
  *     Description:
  *         Handle Updates to the GPS Time
@@ -1612,6 +1781,7 @@ void HandlerIBusModuleStatusRequest(void *ctx, uint8_t *pkt)
 void HandlerIBusNavGPSDateTimeUpdate(void *ctx, uint8_t *pkt)
 {
     HandlerContext_t *context = (HandlerContext_t *) ctx;
+    HandlerIBusUpdateUTCOffset(context);
     // If timezone is unset, attempt to derive it from the OBC's date & time
     if (
         ConfigGetTimeOffsetIndex() == 0 &&
@@ -2222,6 +2392,42 @@ void HandlerTimerIBusLCMIOStatus(void *ctx)
             IBusCommandDIAGetIOStatus(context->ibus, IBUS_DEVICE_LCM);
             context->lmLastIOStatus = now;
         }
+    }
+}
+
+/**
+ * HandlerTimerIBusHomeLights()
+ *     Description:
+ *         Activate the pending home lights, unless they are restricted to the
+ *         night and the sun is up
+ *     Params:
+ *         void *ctx - The context provided at registration
+ *     Returns:
+ *         void
+ */
+void HandlerTimerIBusHomeLights(void *ctx)
+{
+    HandlerContext_t *context = (HandlerContext_t *) ctx;
+    uint8_t mode = context->lmState.homeLightsPending;
+    TimerUnregisterScheduledTask(&HandlerTimerIBusHomeLights);
+    context->lmState.homeLightsPending = IBUS_LM_HOME_OFF;
+    if (mode == IBUS_LM_HOME_OFF) {
+        return;
+    }
+    if (
+        ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN) ==
+            CONFIG_SETTING_HOME_LIGHTS_WHEN_NIGHT &&
+        HandlerIBusIsDaylight(context) == 1
+    ) {
+        LogInfo(LOG_SOURCE_SYSTEM, "Handler: Home Lights skipped (Daylight)");
+        return;
+    }
+    if (mode == IBUS_LM_HOME_WELCOME) {
+        LogInfo(LOG_SOURCE_SYSTEM, "Handler: WHL: On");
+        HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_WELCOME);
+    } else {
+        LogInfo(LOG_SOURCE_SYSTEM, "Handler: FMHL: On");
+        HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_FOLLOW);
     }
 }
 

@@ -55,6 +55,8 @@
 #define HANDLER_INT_LCM_IO_STATUS 5000
 #define HANDLER_LCM_IO_TIMEOUT 15000
 #define HANDLER_INT_LIGHTING_STATE 1000
+#define HANDLER_INT_HOME_LIGHTS_WAIT 500
+#define HANDLER_OBC_TIME_FRESH_MILLIS 90000
 #define HANDLER_INT_BT_AVRCP_UPDATER 1000
 #define HANDLER_INT_BT_AVRCP_UPDATER_METADATA 250
 #define HANDLER_INT_PROFILE_ERROR 2500
@@ -125,6 +127,8 @@ typedef struct HandlerBodyModuleStatus_t {
  *    blinkStatus: The currently active blinker
  *    parkingLampMode: If parking lamps are active or not
  *    homeLightsMode: The current home lights mode
+ *    homeLightsPending: The home lights mode to activate if it is dark, once
+ *        the IKE had the time to respond with the date and time
  *    homeLightsArmed: Bool for arming follow-me-home lights
  *    homeLightsTicks: Track timer ticks for home light timeout
  */
@@ -134,6 +138,7 @@ typedef struct HandlerLightControlStatus_t {
     uint8_t blinkStatus: 2;
     uint8_t parkingLampsMode: 2;
     uint8_t homeLightsMode: 2;
+    uint8_t homeLightsPending: 2;
     uint8_t homeLightsArmed: 1;
     uint8_t homeLightsTicks;
 } HandlerLightControlStatus_t;

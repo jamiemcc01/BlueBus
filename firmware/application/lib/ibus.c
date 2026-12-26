@@ -476,6 +476,9 @@ static void IBusHandleIKEMessage(IBus_t *ibus, uint8_t *pkt)
             ) {
                 ibus->obcDateTime.hour = 0;
             }
+            // The time is displayed as "--:--" when the clock is not set
+            ibus->obcTimeValid = isdigit(pkt[IBUS_PKT_DB4]) ? 1 : 0;
+            ibus->obcTimeLastUpdate = TimerGetMillis();
         } else if (property == IBUS_IKE_OBC_PROPERTY_DATE) {
             // 17.01.2020, 01/17/2020, 02.01.2023, --.--.2026
             if (isdigit(pkt[IBUS_PKT_DB9])) {
@@ -489,10 +492,16 @@ static void IBusHandleIKEMessage(IBus_t *ibus, uint8_t *pkt)
             uint8_t value1 = 1;
             uint8_t value2 = 1;
             if (isdigit(pkt[IBUS_PKT_DB3]) || isdigit(pkt[IBUS_PKT_DB4])) {
-                value1 = (pkt[IBUS_PKT_DB3] - '0' * 10) + pkt[IBUS_PKT_DB4] - '0';
+                value1 = (
+                    (isdigit(pkt[IBUS_PKT_DB3]) ? pkt[IBUS_PKT_DB3] - '0' : 0) * 10 +
+                    (isdigit(pkt[IBUS_PKT_DB4]) ? pkt[IBUS_PKT_DB4] - '0' : 0)
+                );
             }
             if (isdigit(pkt[IBUS_PKT_DB6]) || isdigit(pkt[IBUS_PKT_DB7])) {
-                value2 = (pkt[IBUS_PKT_DB6] - '0' * 10) + pkt[IBUS_PKT_DB7] - '0';
+                value2 = (
+                    (isdigit(pkt[IBUS_PKT_DB6]) ? pkt[IBUS_PKT_DB6] - '0' : 0) * 10 +
+                    (isdigit(pkt[IBUS_PKT_DB7]) ? pkt[IBUS_PKT_DB7] - '0' : 0)
+                );
             }
             if (pkt[IBUS_PKT_DB5] == '/') {
                 ibus->obcDateTime.month = value1;
@@ -1430,6 +1439,36 @@ IBusDateTime_t IBusGetEpochAsDateTime(uint32_t epoch)
     dt.day = days + 1;
 
     return dt;
+}
+
+/**
+ * IBusGetOBCDateTime()
+ *     Description:
+ *        Get the current date and time of the vehicle. The time that passed
+ *        since the last update from the IKE is accounted for.
+ *     Params:
+ *         IBus_t *ibus - The pointer to the IBus_t object
+ *         IBusDateTime_t *dt - The date time structure to populate
+ *     Returns:
+ *         uint8_t - 1 if the date and time are known, 0 if they are not
+ */
+uint8_t IBusGetOBCDateTime(IBus_t *ibus, IBusDateTime_t *dt)
+{
+    if (
+        ibus->obcTimeValid == 0 ||
+        ibus->obcDateTime.year < 2020 ||
+        ibus->obcDateTime.month < 1 ||
+        ibus->obcDateTime.month > 12 ||
+        ibus->obcDateTime.day < 1 ||
+        ibus->obcDateTime.day > 31
+    ) {
+        return 0;
+    }
+    uint32_t elapsed = (TimerGetMillis() - ibus->obcTimeLastUpdate) / 1000;
+    *dt = IBusGetEpochAsDateTime(
+        IBusGetDateTimeAsEpoch(&ibus->obcDateTime) + elapsed
+    );
+    return 1;
 }
 
 /***
@@ -2738,6 +2777,29 @@ void IBusCommandIKEGetVehicleConfig(IBus_t *ibus)
         IBUS_DEVICE_IKE,
         msg,
         1
+    );
+}
+
+/**
+ * IBusCommandIKEGetDateTime()
+ *     Description:
+ *        Ask the IKE for the current date and time
+ *     Params:
+ *         IBus_t *ibus - The pointer to the IBus_t object
+ *     Returns:
+ *         void
+ */
+void IBusCommandIKEGetDateTime(IBus_t *ibus)
+{
+    IBusCommandIKEOBCControl(
+        ibus,
+        IBUS_IKE_OBC_PROPERTY_DATE,
+        IBUS_IKE_OBC_PROPERTY_REQUEST_TEXT
+    );
+    IBusCommandIKEOBCControl(
+        ibus,
+        IBUS_IKE_OBC_PROPERTY_TIME,
+        IBUS_IKE_OBC_PROPERTY_REQUEST_TEXT
     );
 }
 
