@@ -1200,7 +1200,10 @@ void CLIProcess()
                         cmdSuccess = 0;
                     } else if (UtilsStricmp(msgBuf[2], "ON") == 0) {
                         cli.ibus->rlsTestMode = IBUS_RLS_TEST_OFF;
-                        ConfigSetSetting(CONFIG_SETTING_AUTO_LIGHTS, CONFIG_SETTING_ON);
+                        ConfigSetSetting(CONFIG_SETTING_AUTO_LIGHTS, CONFIG_SETTING_AUTO_LIGHTS_SUNSET);
+                    } else if (UtilsStricmp(msgBuf[2], "HALOS") == 0) {
+                        cli.ibus->rlsTestMode = IBUS_RLS_TEST_OFF;
+                        ConfigSetSetting(CONFIG_SETTING_AUTO_LIGHTS, CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS);
                     } else if (UtilsStricmp(msgBuf[2], "OFF") == 0) {
                         cli.ibus->rlsTestMode = IBUS_RLS_TEST_OFF;
                         ConfigSetSetting(CONFIG_SETTING_AUTO_LIGHTS, CONFIG_SETTING_OFF);
@@ -1358,6 +1361,7 @@ void CLIProcess()
                 CLIWrite("    GET VIN - Read the stored vehicle VIN\r\n");
                 CLIWrite("    REBOOT - Reboot the device\r\n");
                 CLIWrite("    SET AUTOLIGHTS ON/OFF - Act as the light sensor. Turns the lights on from sunset to sunrise with the light switch in AUTO\r\n");
+                CLIWrite("    SET AUTOLIGHTS HALOS - As ON, but also keep the side lights on during the day\r\n");
                 CLIWrite("    SET AUTOLIGHTS DAY/NIGHT - Test the above until the ignition is turned off. Only use this while parked\r\n");
                 CLIWrite("    SET COMFORT BLINKERS x - Set the comfort blinkers between 1 and 8\r\n");
                 CLIWrite("    SET COMFORT LOCK x - Lock the car at the given KM/h. 10, 20 or OFF\r\n");

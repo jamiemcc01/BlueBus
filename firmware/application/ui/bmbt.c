@@ -1599,9 +1599,12 @@ static void BMBTMenuSettingsTime(BMBTContext_t *context)
         (autotime == CONFIG_SETTING_AUTO_TIME_GPS) ? 0 : 2
     );
 
+    uint8_t autoLights = ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS);
     char *autoLightsText = (
-        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) == CONFIG_SETTING_ON
-    ) ? "Lights: Sunset" : "Lights: Off";
+        (autoLights == CONFIG_SETTING_AUTO_LIGHTS_SUNSET) ? "Lights: Sunset" :
+        (autoLights == CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS) ? "Lights: +Halos" :
+        "Lights: Off"
+    );
     if (autotime == CONFIG_SETTING_AUTO_TIME_GPS) {
         uint8_t dst = ConfigGetTimeDST();
         int16_t off = ConfigGetTimeOffset();
@@ -2314,7 +2317,8 @@ static void BMBTSettingsUpdateTime(BMBTContext_t *context, uint8_t selectedIdx)
         uint8_t autoLights = ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS);
         ConfigSetSetting(
             CONFIG_SETTING_AUTO_LIGHTS,
-            (autoLights == CONFIG_SETTING_ON) ? CONFIG_SETTING_OFF : CONFIG_SETTING_ON
+            (autoLights < CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS) ?
+                autoLights + 1 : CONFIG_SETTING_OFF
         );
     } else if (selectedIdx == BMBT_MENU_IDX_SETTINGS_TIME_HOME_LIGHTS) {
         uint8_t when = ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS_WHEN);

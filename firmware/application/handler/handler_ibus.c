@@ -464,8 +464,90 @@ static uint8_t HandlerIBusIsAutoLightsActive(HandlerContext_t *context)
     }
     return (
         context->ibus->rlsTestMode != IBUS_RLS_TEST_OFF ||
-        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) == CONFIG_SETTING_ON
+        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) != CONFIG_SETTING_OFF
     ) ? 1 : 0;
+}
+
+/**
+ * HandlerIBusReleaseDayHalos()
+ *     Description:
+ *         Stop holding the halos on and hand the lights back to the light
+ *         module
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusReleaseDayHalos(HandlerContext_t *context)
+{
+    context->dayHalosWait = HANDLER_DAY_HALOS_WAIT;
+    if (context->lmState.dayHalos == 0) {
+        return;
+    }
+    context->lmState.dayHalos = 0;
+    LogInfo(LOG_SOURCE_SYSTEM, "Handler: Day Halos: Off");
+    if (context->lmState.parkingLampsMode != HANDLER_LM_COMF_PARKING_OFF) {
+        HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_PARKING_OFF);
+    }
+}
+
+/**
+ * HandlerIBusUpdateDayHalos()
+ *     Description:
+ *         Hold the side lights (halos) on during the day. This uses the light
+ *         module diagnostics, which prevent the dimmer from working. Because
+ *         of that, they are only active while all other lights are off.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusUpdateDayHalos(HandlerContext_t *context)
+{
+    if (
+        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) != CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS ||
+        context->autoLightsState != HANDLER_AUTO_LIGHTS_STATE_DAY
+    ) {
+        HandlerIBusReleaseDayHalos(context);
+        return;
+    }
+    if (context->lmState.dayHalos == 1) {
+        // The parking bit may be the result of the halos, but the low beams
+        // are always turned on by the driver
+        if (UTILS_CHECK_BIT(context->lightStatus, IBUS_LM_SIG_BIT_LOW_BEAM)) {
+            HandlerIBusReleaseDayHalos(context);
+        }
+        return;
+    }
+    // The light module only sends the status when it changes, so ask for it
+    if (
+        context->autoLightsWait == HANDLER_AUTO_LIGHTS_WAIT_STATUS &&
+        context->lmState.blinkStatus == HANDLER_LM_BLINK_OFF
+    ) {
+        IBusCommandLMGetClusterIndicators(context->ibus);
+    }
+    if (
+        context->lightStatusKnown == 0 ||
+        UTILS_CHECK_BIT(context->lightStatus, IBUS_LM_SIG_BIT_PARKING) ||
+        UTILS_CHECK_BIT(context->lightStatus, IBUS_LM_SIG_BIT_LOW_BEAM) ||
+        UTILS_CHECK_BIT(context->lightStatus, IBUS_LM_SIG_BIT_HIGH_BEAM)
+    ) {
+        context->dayHalosWait = HANDLER_DAY_HALOS_WAIT;
+        return;
+    }
+    if (context->dayHalosWait == HANDLER_DAY_HALOS_WAIT) {
+        // Get the dimmer value with the lights off, since we have to send it
+        // along with the bulbs
+        IBusCommandDIAGetIOStatus(context->ibus, IBUS_DEVICE_LCM);
+        context->lmLastIOStatus = TimerGetMillis();
+    }
+    if (context->dayHalosWait > 0) {
+        context->dayHalosWait--;
+        return;
+    }
+    LogInfo(LOG_SOURCE_SYSTEM, "Handler: Day Halos: On");
+    context->lmState.dayHalos = 1;
+    HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_PARKING_FRONT);
 }
 
 /**
@@ -486,6 +568,13 @@ static void HandlerIBusSendAutoLights(HandlerContext_t *context)
     } else {
         isDark = (HandlerIBusIsDaylight(context) == 0) ? 1 : 0;
     }
+    if (isDark == 1) {
+        // The light module must be in control before it turns on the lights
+        HandlerIBusReleaseDayHalos(context);
+        context->autoLightsState = HANDLER_AUTO_LIGHTS_STATE_NIGHT;
+    } else {
+        context->autoLightsState = HANDLER_AUTO_LIGHTS_STATE_DAY;
+    }
     IBusCommandRLSSetLightStatus(context->ibus, isDark);
     context->autoLightsWait = HANDLER_AUTO_LIGHTS_INTERVAL;
 }
@@ -502,7 +591,10 @@ static void HandlerIBusSendAutoLights(HandlerContext_t *context)
 static void HandlerIBusUpdateAutoLights(HandlerContext_t *context)
 {
     if (HandlerIBusIsAutoLightsActive(context) == 0) {
+        HandlerIBusReleaseDayHalos(context);
+        context->autoLightsState = HANDLER_AUTO_LIGHTS_STATE_NONE;
         context->autoLightsWait = HANDLER_AUTO_LIGHTS_WAIT_START;
+        context->lightStatusKnown = 0;
         return;
     }
     if (
@@ -521,6 +613,7 @@ static void HandlerIBusUpdateAutoLights(HandlerContext_t *context)
     if (context->autoLightsWait == 0) {
         HandlerIBusSendAutoLights(context);
     }
+    HandlerIBusUpdateDayHalos(context);
 }
 
 static void HandlerIBusSwitchUI(HandlerContext_t *context, uint8_t newUi)
@@ -1448,6 +1541,20 @@ void HandlerIBusLMLightStatus(void *ctx, uint8_t *pkt)
     uint8_t configBlinkLimit = ConfigGetSetting(CONFIG_SETTING_COMFORT_BLINKERS);
     uint8_t parkingLamps = ConfigGetSetting(CONFIG_SETTING_COMFORT_PARKING_LAMPS);
     HandlerContext_t *context = (HandlerContext_t *) ctx;
+    context->lightStatus = pkt[IBUS_PKT_DB1];
+    context->lightStatusKnown = 1;
+    if (
+        ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) == CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS
+    ) {
+        // The day halos replace the parking lamps, which stay on at night
+        parkingLamps = CONFIG_SETTING_OFF;
+        if (
+            context->lmState.dayHalos == 1 &&
+            UTILS_CHECK_BIT(context->lightStatus, IBUS_LM_SIG_BIT_LOW_BEAM)
+        ) {
+            HandlerIBusReleaseDayHalos(context);
+        }
+    }
     if (configBlinkLimit > 1) {
         uint8_t lightStatus = pkt[IBUS_PKT_DB1];
         uint8_t lightStatus2 = pkt[IBUS_PKT_DB3];
@@ -1647,7 +1754,7 @@ void HandlerIBusLMLightStatus(void *ctx, uint8_t *pkt)
             return;
         }
         HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_PARKING_FRONT_AND_REAR);
-    } else {
+    } else if (context->lmState.dayHalos == 0) {
         if (context->lmState.parkingLampsMode == HANDLER_LM_COMF_PARKING_FRONT || context->lmState.parkingLampsMode == HANDLER_LM_COMF_PARKING_FRONT_AND_REAR) {
             HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_PARKING_OFF);
         }

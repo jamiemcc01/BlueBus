@@ -97,6 +97,23 @@ static char *MenuSingleLineGetHomeLightsWhenText(uint8_t value)
 }
 
 /**
+ * MenuSingleLineGetAutoLightsText()
+ *     Description:
+ *         Get the text for the auto lights setting
+ *     Params:
+ *         uint8_t value - The CONFIG_SETTING_AUTO_LIGHTS value
+ *     Returns:
+ *         char * - The text
+ */
+static char *MenuSingleLineGetAutoLightsText(uint8_t value)
+{
+    if (value == CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS) {
+        return "Sunset + Day Halos";
+    }
+    return (value == CONFIG_SETTING_AUTO_LIGHTS_SUNSET) ? "Sunset" : "Off";
+}
+
+/**
  * MenuSingleLineInit()
  *     Description:
  *         Initialize the struct for the single line menu driver
@@ -980,10 +997,16 @@ void MenuSingleLineSettingsNextSetting(MenuSingleLineContext_t *context, uint8_t
     }
     if (nextMenu == MENU_SINGLELINE_SETTING_IDX_AUTO_LIGHTS) {
         context->settingValue = ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS);
+        char autoLightsText[32] = {0};
+        snprintf(
+            autoLightsText,
+            32,
+            "Auto Lights: %s",
+            MenuSingleLineGetAutoLightsText(context->settingValue)
+        );
         MenuSingleLineSetDisplayText(
             context,
-            (context->settingValue == CONFIG_SETTING_ON) ?
-                "Auto Lights: Sunset" : "Auto Lights: Off",
+            autoLightsText,
             0,
             MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
         );
@@ -1443,14 +1466,14 @@ void MenuSingleLineSettingsNextValue(MenuSingleLineContext_t *context, uint8_t d
         );
     }
     if (context->settingIdx == MENU_SINGLELINE_SETTING_IDX_AUTO_LIGHTS) {
-        if (context->settingValue == CONFIG_SETTING_ON) {
-            context->settingValue = CONFIG_SETTING_OFF;
+        if (context->settingValue < CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS) {
+            context->settingValue++;
         } else {
-            context->settingValue = CONFIG_SETTING_ON;
+            context->settingValue = CONFIG_SETTING_OFF;
         }
         MenuSingleLineSetDisplayText(
             context,
-            (context->settingValue == CONFIG_SETTING_ON) ? "Sunset" : "Off",
+            MenuSingleLineGetAutoLightsText(context->settingValue),
             0,
             MENU_SINGLELINE_DISPLAY_UPDATE_MAIN
         );

@@ -61,6 +61,12 @@
 // the message, when there are this many seconds left
 #define HANDLER_AUTO_LIGHTS_INTERVAL 10
 #define HANDLER_AUTO_LIGHTS_WAIT_START 2
+#define HANDLER_AUTO_LIGHTS_WAIT_STATUS 5
+#define HANDLER_AUTO_LIGHTS_STATE_NONE 0
+#define HANDLER_AUTO_LIGHTS_STATE_DAY 1
+#define HANDLER_AUTO_LIGHTS_STATE_NIGHT 2
+// Seconds that the lights must be off for before turning on the halos
+#define HANDLER_DAY_HALOS_WAIT 3
 #define HANDLER_INT_BT_AVRCP_UPDATER 1000
 #define HANDLER_INT_BT_AVRCP_UPDATER_METADATA 250
 #define HANDLER_INT_PROFILE_ERROR 2500
@@ -133,6 +139,7 @@ typedef struct HandlerBodyModuleStatus_t {
  *    homeLightsMode: The current home lights mode
  *    homeLightsPending: The home lights mode to activate if it is dark, once
  *        the IKE had the time to respond with the date and time
+ *    dayHalos: If we are holding the side lights (halos) on during the day
  *    homeLightsArmed: Bool for arming follow-me-home lights
  *    homeLightsTicks: Track timer ticks for home light timeout
  */
@@ -143,6 +150,7 @@ typedef struct HandlerLightControlStatus_t {
     uint8_t parkingLampsMode: 2;
     uint8_t homeLightsMode: 2;
     uint8_t homeLightsPending: 2;
+    uint8_t dayHalos: 1;
     uint8_t homeLightsArmed: 1;
     uint8_t homeLightsTicks;
 } HandlerLightControlStatus_t;
@@ -171,6 +179,10 @@ typedef struct HandlerLightControlStatus_t {
  *  uiMode:
  *  lmDimmerChecksum:
  *  autoLightsWait: Seconds until the next light sensor message
+ *  autoLightsState: The last light sensor state that we sent
+ *  dayHalosWait: Seconds until the halos turn on
+ *  lightStatus: The last status of the lights from the light module
+ *  lightStatusKnown: If the light status was received since the ignition is on
  *  telStatus:
  *  gmState:
  *  lmState:
@@ -211,6 +223,10 @@ typedef struct HandlerContext_t {
     uint8_t uiMode;
     uint8_t lmDimmerChecksum;
     uint8_t autoLightsWait;
+    uint8_t autoLightsState;
+    uint8_t dayHalosWait;
+    uint8_t lightStatus;
+    uint8_t lightStatusKnown;
     uint8_t telStatus;
     HandlerBodyModuleStatus_t gmState;
     HandlerLightControlStatus_t lmState;
