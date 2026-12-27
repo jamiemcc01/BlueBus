@@ -400,6 +400,10 @@
 #define IBUS_LM_DI_ID_OFFSET 10
 // Status (0x0B) parameter offsets
 #define IBUS_LM_IO_LOAD_FRONT_OFFSET 11
+// LSZ light switch: Off = 10 40, Parking = 10 41, Low Beam = 90 43, AUTO = 90 42
+#define IBUS_LSZ_IO_SWITCH_OFFSET 5
+#define IBUS_LSZ_IO_SWITCH_MASK 0x03
+#define IBUS_LSZ_IO_SWITCH_AUTO 0x02
 #define IBUS_LM_IO_DIMMER_OFFSET 19
 #define IBUS_LM_IO_LOAD_REAR_OFFSET 20
 #define IBUS_LM_IO_PHOTO_OFFSET 22
@@ -798,6 +802,8 @@ typedef struct IBus_t {
     IBusDateTime_t obcDateTime;
     uint8_t obcTimeValid: 1;
     uint8_t rlsTestMode: 2;
+    uint8_t lmSwitchAuto: 1;
+    uint32_t lmSwitchLastUpdate;
     uint32_t obcTimeLastUpdate;
     IBusDateTime_t gpsDateTime;
     char telematicsLocale[IBUS_TELEMATICS_LOCATION_LEN];

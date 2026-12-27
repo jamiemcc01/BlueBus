@@ -496,7 +496,9 @@ static void HandlerIBusReleaseDayHalos(HandlerContext_t *context)
  *     Description:
  *         Hold the side lights (halos) on during the day. This uses the light
  *         module diagnostics, which prevent the dimmer from working. Because
- *         of that, they are only active while all other lights are off.
+ *         of that, they are only active while all other lights are off and
+ *         the light switch is in the AUTO position. The rear lamps are included
+ *         if the Parking Lamps are configured for the front and rear.
  *     Params:
  *         HandlerContext_t *context - The handler context
  *     Returns:
@@ -507,6 +509,20 @@ static void HandlerIBusUpdateDayHalos(HandlerContext_t *context)
     if (
         ConfigGetSetting(CONFIG_SETTING_AUTO_LIGHTS) != CONFIG_SETTING_AUTO_LIGHTS_SUNSET_HALOS ||
         context->autoLightsState != HANDLER_AUTO_LIGHTS_STATE_DAY
+    ) {
+        HandlerIBusReleaseDayHalos(context);
+        return;
+    }
+    // The IO status holds the light switch position, as well as the dimmer
+    // value, which we have to send along with the bulbs
+    uint32_t now = TimerGetMillis();
+    if (now - context->lmLastIOStatus >= HANDLER_DAY_HALOS_SWITCH_INTERVAL) {
+        IBusCommandDIAGetIOStatus(context->ibus, IBUS_DEVICE_LCM);
+        context->lmLastIOStatus = now;
+    }
+    if (
+        context->ibus->lmSwitchAuto == 0 ||
+        now - context->ibus->lmSwitchLastUpdate > HANDLER_DAY_HALOS_SWITCH_TIMEOUT
     ) {
         HandlerIBusReleaseDayHalos(context);
         return;
@@ -535,19 +551,20 @@ static void HandlerIBusUpdateDayHalos(HandlerContext_t *context)
         context->dayHalosWait = HANDLER_DAY_HALOS_WAIT;
         return;
     }
-    if (context->dayHalosWait == HANDLER_DAY_HALOS_WAIT) {
-        // Get the dimmer value with the lights off, since we have to send it
-        // along with the bulbs
-        IBusCommandDIAGetIOStatus(context->ibus, IBUS_DEVICE_LCM);
-        context->lmLastIOStatus = TimerGetMillis();
-    }
     if (context->dayHalosWait > 0) {
         context->dayHalosWait--;
         return;
     }
     LogInfo(LOG_SOURCE_SYSTEM, "Handler: Day Halos: On");
     context->lmState.dayHalos = 1;
-    HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_PARKING_FRONT);
+    uint8_t event = HANDLER_LM_EVENT_PARKING_FRONT;
+    if (
+        ConfigGetSetting(CONFIG_SETTING_COMFORT_PARKING_LAMPS) ==
+        CONFIG_SETTING_COMFORT_PARK_LIGHTS_FRONT_AND_REAR
+    ) {
+        event = HANDLER_LM_EVENT_PARKING_FRONT_AND_REAR;
+    }
+    HandlerIBusLMActivateBulbs(context, event);
 }
 
 /**

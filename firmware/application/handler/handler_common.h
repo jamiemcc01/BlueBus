@@ -67,6 +67,9 @@
 #define HANDLER_AUTO_LIGHTS_STATE_NIGHT 2
 // Seconds that the lights must be off for before turning on the halos
 #define HANDLER_DAY_HALOS_WAIT 3
+// How often to check the light switch and when to consider it unknown
+#define HANDLER_DAY_HALOS_SWITCH_INTERVAL 3000
+#define HANDLER_DAY_HALOS_SWITCH_TIMEOUT 10000
 #define HANDLER_INT_BT_AVRCP_UPDATER 1000
 #define HANDLER_INT_BT_AVRCP_UPDATER_METADATA 250
 #define HANDLER_INT_PROFILE_ERROR 2500

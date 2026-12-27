@@ -598,6 +598,18 @@ static void IBusHandleLCMMessage(IBus_t *ibus, uint8_t *pkt)
         // The non-applicable parameters default to 0x00, i.e. LCM does not
         // have a photosensor, so value will be 0x00.
 
+        // Light switch position. This is only known for the LSZ
+        if (
+            ibus->lmVariant == IBUS_LM_LSZ ||
+            ibus->lmVariant == IBUS_LM_LSZ_2 ||
+            ibus->lmVariant == IBUS_LM_LM2_83
+        ) {
+            ibus->lmSwitchAuto = (
+                (pkt[IBUS_LSZ_IO_SWITCH_OFFSET] & IBUS_LSZ_IO_SWITCH_MASK) == IBUS_LSZ_IO_SWITCH_AUTO
+            ) ? 1 : 0;
+            ibus->lmSwitchLastUpdate = TimerGetMillis();
+        }
+
         // Front load sensor voltage (Xenon)
         ibus->lmLoadFrontVoltage = pkt[IBUS_LM_IO_LOAD_FRONT_OFFSET];
         // Dimmer (58G) voltage
