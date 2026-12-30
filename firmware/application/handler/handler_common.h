@@ -56,6 +56,15 @@
 #define HANDLER_LCM_IO_TIMEOUT 15000
 #define HANDLER_INT_LIGHTING_STATE 1000
 #define HANDLER_INT_HOME_LIGHTS_WAIT 500
+// Follow Me Home: What to do once the drive has ended
+#define HANDLER_LEAVING_NONE 0
+// The ignition is off, wait for the first door, lid or lock activity
+#define HANDLER_LEAVING_READY 1
+// Only locking the vehicle turns on the lights, as the time limit was reached
+#define HANDLER_LEAVING_LOCK_ONLY 2
+// The lights were turned on. Any door, lid or lock activity extends them
+#define HANDLER_LEAVING_ACTIVE 3
+#define HANDLER_LEAVING_LIMIT_MILLIS 300000
 #define HANDLER_OBC_TIME_FRESH_MILLIS 90000
 // Seconds between the light sensor messages. The time is requested ahead of
 // the message, when there are this many seconds left
@@ -143,7 +152,9 @@ typedef struct HandlerBodyModuleStatus_t {
  *    homeLightsPending: The home lights mode to activate if it is dark, once
  *        the IKE had the time to respond with the date and time
  *    dayHalos: If we are holding the side lights (halos) on during the day
- *    homeLightsArmed: Bool for arming follow-me-home lights
+ *    leavingState: The follow-me-home state (HANDLER_LEAVING_*)
+ *    driveStarted: If the engine was running since the vehicle was last locked
+ *    closuresKnown: If closures holds the last door, lid and lock status
  *    homeLightsTicks: Track timer ticks for home light timeout
  */
 typedef struct HandlerLightControlStatus_t {
@@ -154,7 +165,11 @@ typedef struct HandlerLightControlStatus_t {
     uint8_t homeLightsMode: 2;
     uint8_t homeLightsPending: 2;
     uint8_t dayHalos: 1;
-    uint8_t homeLightsArmed: 1;
+    uint8_t leavingState: 2;
+    uint8_t driveStarted: 1;
+    uint8_t closuresKnown: 1;
+    uint8_t closures;
+    uint32_t leavingStart;
     uint8_t homeLightsTicks;
 } HandlerLightControlStatus_t;
 

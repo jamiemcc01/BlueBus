@@ -52,6 +52,11 @@ void HandlerInit(BT_t *bt, IBus_t *ibus)
     Context.btBootState = HANDLER_BT_BOOT_OK;
     memset(&Context.gmState, 0, sizeof(HandlerBodyModuleStatus_t));
     memset(&Context.lmState, 0, sizeof(HandlerLightControlStatus_t));
+    // Pick up where we left off if we were powered off before the driver left
+    Context.lmState.leavingState = ConfigGetSetting(CONFIG_SETTING_HOME_LIGHTS_LEAVING);
+    if (Context.lmState.leavingState != HANDLER_LEAVING_NONE) {
+        Context.lmState.driveStarted = 1;
+    }
     Context.powerStatus = HANDLER_POWER_ON;
     Context.scanIntervals = 0;
     Context.lmLastIOStatus = 0;

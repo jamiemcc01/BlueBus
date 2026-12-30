@@ -405,6 +405,120 @@ static void HandlerIBusLMRequestHomeLights(HandlerContext_t *context, uint8_t mo
 }
 
 /**
+ * HandlerIBusSetLeavingState()
+ *     Description:
+ *         Set the Follow Me Home state and store it, in case we are powered
+ *         off before the driver leaves the vehicle
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *         uint8_t state - The HANDLER_LEAVING_* state
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusSetLeavingState(HandlerContext_t *context, uint8_t state)
+{
+    context->lmState.leavingState = state;
+    // The time limit does not survive a power off, so only allow for the
+    // vehicle to be locked if the lights were already on
+    if (state == HANDLER_LEAVING_ACTIVE) {
+        state = HANDLER_LEAVING_LOCK_ONLY;
+    }
+    if (ConfigGetSetting(CONFIG_SETTING_HOME_LIGHTS_LEAVING) != state) {
+        ConfigSetSetting(CONFIG_SETTING_HOME_LIGHTS_LEAVING, state);
+    }
+}
+
+/**
+ * HandlerIBusUpdateLeavingIgnition()
+ *     Description:
+ *         Detect the end of a drive: The ignition is turned off after the
+ *         engine was running. The drive is over once the vehicle is locked, so
+ *         using the ignition without starting the engine does not matter.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *         uint8_t ignitionStatus - The new ignition status
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusUpdateLeavingIgnition(HandlerContext_t *context, uint8_t ignitionStatus)
+{
+    // The radio playing with the ignition off is not the ignition being on
+    if (ignitionStatus == IBUS_IGNITION_KL99) {
+        return;
+    }
+    if (ignitionStatus != IBUS_IGNITION_OFF) {
+        HandlerIBusSetLeavingState(context, HANDLER_LEAVING_NONE);
+        return;
+    }
+    if (context->ibus->ignitionStatus == IBUS_IGNITION_KL99) {
+        return;
+    }
+    uint8_t homeLights = ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS);
+    if (
+        context->lmState.driveStarted == 1 &&
+        (
+            homeLights == CONFIG_SETTING_HOME_LIGHTS_FOLLOW ||
+            homeLights == CONFIG_SETTING_HOME_LIGHTS_BOTH
+        )
+    ) {
+        LogInfo(LOG_SOURCE_SYSTEM, "Handler: FMHL: Ready");
+        HandlerIBusSetLeavingState(context, HANDLER_LEAVING_READY);
+    }
+}
+
+/**
+ * HandlerIBusUpdateLeavingClosures()
+ *     Description:
+ *         Turn on or extend the Follow Me Home lights when a door, the boot or
+ *         the bonnet is opened or closed after a drive. Locking the vehicle
+ *         extends them one last time.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *         uint8_t *pkt - The door and lid status
+ *     Returns:
+ *         void
+ */
+static void HandlerIBusUpdateLeavingClosures(HandlerContext_t *context, uint8_t *pkt)
+{
+    // The lids and the lock share a bit, so store the lock in the unused MSB
+    uint8_t open = (
+        (pkt[IBUS_PKT_DB1] & IBUS_GM_DOORS_MASK) |
+        (pkt[IBUS_PKT_DB2] & IBUS_GM_LIDS_MASK)
+    );
+    uint8_t locked = (pkt[IBUS_PKT_DB1] & IBUS_GM_LOCKED_BIT) ? 0x80 : 0x00;
+    uint8_t last = context->lmState.closures;
+    uint8_t known = context->lmState.closuresKnown;
+    context->lmState.closures = open | locked;
+    context->lmState.closuresKnown = 1;
+    if (context->lmState.leavingState == HANDLER_LEAVING_NONE) {
+        return;
+    }
+    if (locked != 0 && (known == 0 || (last & 0x80) == 0)) {
+        LogInfo(LOG_SOURCE_SYSTEM, "Handler: FMHL: Locked");
+        HandlerIBusSetLeavingState(context, HANDLER_LEAVING_NONE);
+        context->lmState.driveStarted = 0;
+        HandlerIBusLMRequestHomeLights(context, IBUS_LM_HOME_FOLLOW);
+        return;
+    }
+    uint8_t changed = (known == 1 && open != (last & 0x7F)) ? 1 : 0;
+    if (context->lmState.leavingState == HANDLER_LEAVING_READY) {
+        // A door may already be open when the ignition is turned off
+        if (changed == 0 && (open & IBUS_GM_DOORS_MASK) == 0) {
+            return;
+        }
+        context->lmState.leavingStart = TimerGetMillis();
+        HandlerIBusSetLeavingState(context, HANDLER_LEAVING_ACTIVE);
+    } else if (context->lmState.leavingState != HANDLER_LEAVING_ACTIVE || changed == 0) {
+        return;
+    }
+    if (TimerGetMillis() - context->lmState.leavingStart > HANDLER_LEAVING_LIMIT_MILLIS) {
+        HandlerIBusSetLeavingState(context, HANDLER_LEAVING_LOCK_ONLY);
+        return;
+    }
+    HandlerIBusLMRequestHomeLights(context, IBUS_LM_HOME_FOLLOW);
+}
+
+/**
  * HandlerIBusIsDaylight()
  *     Description:
  *         Check if the sun is up at the configured location
@@ -1053,7 +1167,10 @@ void HandlerIBusGMDoorsFlapsStatusResponse(void *ctx, uint8_t *pkt)
         context->gmState.doorsLocked = 0;
     }
     // Terminate Welcome Home lights when the driver door opens
-    if (pkt[IBUS_PKT_DB1] & 0x01) {
+    if (
+        context->lmState.homeLightsPending == IBUS_LM_HOME_WELCOME &&
+        (pkt[IBUS_PKT_DB1] & 0x01)
+    ) {
         context->lmState.homeLightsPending = IBUS_LM_HOME_OFF;
     }
     if (
@@ -1063,15 +1180,7 @@ void HandlerIBusGMDoorsFlapsStatusResponse(void *ctx, uint8_t *pkt)
         LogInfo(LOG_SOURCE_SYSTEM, "Handler: WHL: Off (Door Open)");
         HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_OFF);
     }
-    // Follow Me Home: Activate when driver door opens while armed
-    // (ignition was previously on and is now off)
-    if (
-        context->lmState.homeLightsArmed == 1 &&
-        (pkt[IBUS_PKT_DB1] & 0x01)
-    ) {
-        context->lmState.homeLightsArmed = 0;
-        HandlerIBusLMRequestHomeLights(context, IBUS_LM_HOME_FOLLOW);
-    }
+    HandlerIBusUpdateLeavingClosures(context, pkt);
 }
 
 /**
@@ -1215,6 +1324,7 @@ void HandlerIBusIKEIgnitionStatus(void *ctx, uint8_t *pkt)
     uint8_t ignitionStatus = pkt[0];
     // If the ignition status has changed
     if (ignitionStatus != context->ibus->ignitionStatus) {
+        HandlerIBusUpdateLeavingIgnition(context, ignitionStatus);
         // If the first bit is set, the key is in position 1 at least, otherwise
         // the ignition is off
         if (ignitionStatus == IBUS_IGNITION_OFF) {
@@ -1252,14 +1362,6 @@ void HandlerIBusIKEIgnitionStatus(void *ctx, uint8_t *pkt)
             context->monitorStatus = HANDLER_MONITOR_STATUS_UNSET;
             context->gmState.doorsLocked = 0;
             context->gmState.lowSideDoors = 0;
-            // Arm Follow Me Home if ignition was at KL15 or above
-            uint8_t homeLightss = ConfigGetSetting(CONFIG_SETTING_COMFORT_HOME_LIGHTS);
-            if (
-                homeLightss == CONFIG_SETTING_HOME_LIGHTS_FOLLOW ||
-                homeLightss == CONFIG_SETTING_HOME_LIGHTS_BOTH
-            ) {
-                context->lmState.homeLightsArmed = 1;
-            }
 
         // If the engine was on, but now it's in position 1
         } else if (
@@ -1295,11 +1397,12 @@ void HandlerIBusIKEIgnitionStatus(void *ctx, uint8_t *pkt)
             ignitionStatus != IBUS_IGNITION_OFF
         ) {
             // Cancel any active home lights
-            context->lmState.homeLightsPending = IBUS_LM_HOME_OFF;
-            if (context->lmState.homeLightsMode != IBUS_LM_HOME_OFF) {
-                HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_OFF);
+            if (ignitionStatus != IBUS_IGNITION_KL99) {
+                context->lmState.homeLightsPending = IBUS_LM_HOME_OFF;
+                if (context->lmState.homeLightsMode != IBUS_LM_HOME_OFF) {
+                    HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_HOME_OFF);
+                }
             }
-            context->lmState.homeLightsArmed = 0;
             // Enable Telephone on
             UtilsSetPinMode(UTILS_PIN_TEL_ON, 1);
             context->telOnStatus = HANDLER_TEL_ON;
@@ -1400,6 +1503,10 @@ void HandlerIBusIKESpeedRPMUpdate(void *ctx, uint8_t *pkt)
     HandlerContext_t *context = (HandlerContext_t *) ctx;
     uint8_t comfortLock = ConfigGetComfortLock();
     uint16_t speed = pkt[IBUS_PKT_DB1] * 2;
+    // Any engine speed means that the vehicle is being used for a drive
+    if (pkt[IBUS_PKT_DB2] > 0) {
+        context->lmState.driveStarted = 1;
+    }
     if (comfortLock != CONFIG_SETTING_OFF && context->gmState.doorsLocked == 0) {
         if (
             (comfortLock == CONFIG_SETTING_COMFORT_LOCK_10KM && speed >= 10) ||
