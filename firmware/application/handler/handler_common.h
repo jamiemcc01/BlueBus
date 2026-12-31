@@ -54,6 +54,8 @@
 #define HANDLER_INT_TCU_STATE_CHANGE 100
 #define HANDLER_INT_LCM_IO_STATUS 5000
 #define HANDLER_LCM_IO_TIMEOUT 15000
+// The IKE sends the speed and RPM every two seconds while the ignition is on
+#define HANDLER_IKE_SPEED_TIMEOUT 30000
 #define HANDLER_INT_LIGHTING_STATE 1000
 #define HANDLER_INT_HOME_LIGHTS_WAIT 500
 // Follow Me Home: What to do once the drive has ended
@@ -214,6 +216,7 @@ typedef struct HandlerLightControlStatus_t {
  *  cdChangerLastPoll:
  *  cdChangerLastStatus:
  *  gearLastStatus:
+ *  ikeLastSpeedUpdate:
  *  lmLastIOStatus:
  *  lmLastStatusSet:
  *  radLastMessage:
@@ -258,6 +261,7 @@ typedef struct HandlerContext_t {
     uint32_t cdChangerLastPoll;
     uint32_t cdChangerLastStatus;
     uint32_t gearLastStatus;
+    uint32_t ikeLastSpeedUpdate;
     uint32_t lmLastIOStatus;
     uint32_t lmLastStatusSet;
     uint32_t radLastMessage;

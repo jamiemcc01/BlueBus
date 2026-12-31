@@ -290,6 +290,30 @@ static uint8_t HandlerIBusGetIsIgnitionStatusOn(HandlerContext_t *context)
 }
 
 /**
+ * HandlerIBusIsIgnitionStale()
+ *     Description:
+ *         Check if the ignition status says that the ignition is on, while the
+ *         IKE went silent. This happens if we miss the ignition being turned
+ *         off. We must not send periodic messages then, as we would keep the
+ *         vehicle and ourselves awake.
+ *     Params:
+ *         HandlerContext_t *context - The handler context
+ *     Returns:
+ *         uint8_t - True / False
+ */
+static uint8_t HandlerIBusIsIgnitionStale(HandlerContext_t *context)
+{
+    uint8_t ignitionStatus = context->ibus->ignitionStatus;
+    if (ignitionStatus != IBUS_IGNITION_KL15 && ignitionStatus != IBUS_IGNITION_KL50) {
+        return 0;
+    }
+    return (
+        context->ikeLastSpeedUpdate == 0 ||
+        TimerGetMillis() - context->ikeLastSpeedUpdate > HANDLER_IKE_SPEED_TIMEOUT
+    ) ? 1 : 0;
+}
+
+/**
  * HandlerIBusLMActivateBulbs()
  *     Description:
  *         Abstract function to set the LM Bulb I/O status and
@@ -570,6 +594,9 @@ static uint8_t HandlerIBusIsAutoLightsActive(HandlerContext_t *context)
         context->ibus->ignitionStatus != IBUS_IGNITION_KL15 &&
         context->ibus->ignitionStatus != IBUS_IGNITION_KL50
     ) {
+        return 0;
+    }
+    if (HandlerIBusIsIgnitionStale(context) == 1) {
         return 0;
     }
     // Never compete with a real light sensor
@@ -1503,6 +1530,7 @@ void HandlerIBusIKESpeedRPMUpdate(void *ctx, uint8_t *pkt)
     HandlerContext_t *context = (HandlerContext_t *) ctx;
     uint8_t comfortLock = ConfigGetComfortLock();
     uint16_t speed = pkt[IBUS_PKT_DB1] * 2;
+    context->ikeLastSpeedUpdate = TimerGetMillis();
     // Any engine speed means that the vehicle is being used for a drive
     if (pkt[IBUS_PKT_DB2] > 0) {
         context->lmState.driveStarted = 1;
@@ -2726,7 +2754,11 @@ void HandlerTimerIBusLCMIOStatus(void *ctx)
     ) {
         uint32_t now = TimerGetMillis();
         uint32_t timeDiff = now - context->lmLastIOStatus;
-        if (timeDiff >= HANDLER_LCM_IO_TIMEOUT && HandlerIBusGetIsIgnitionStatusOn(context) == 1) {
+        if (
+            timeDiff >= HANDLER_LCM_IO_TIMEOUT &&
+            HandlerIBusGetIsIgnitionStatusOn(context) == 1 &&
+            HandlerIBusIsIgnitionStale(context) == 0
+        ) {
             IBusCommandDIAGetIOStatus(context->ibus, IBUS_DEVICE_LCM);
             context->lmLastIOStatus = now;
         }
@@ -2788,6 +2820,7 @@ void HandlerTimerIBusLightingState(void *ctx)
             context->lmState.parkingLampsMode != HANDLER_LM_COMF_PARKING_OFF
         ) &&
         HandlerIBusGetIsIgnitionStatusOn(context) == 1 &&
+        HandlerIBusIsIgnitionStale(context) == 0 &&
         (TimerGetMillis() - context->lmLastStatusSet) >= 10000
     ) {
         HandlerIBusLMActivateBulbs(context, HANDLER_LM_EVENT_REFRESH);

@@ -60,6 +60,7 @@ void HandlerInit(BT_t *bt, IBus_t *ibus)
     Context.powerStatus = HANDLER_POWER_ON;
     Context.scanIntervals = 0;
     Context.lmLastIOStatus = 0;
+    Context.ikeLastSpeedUpdate = 0;
     Context.cdChangerLastPoll = now;
     Context.cdChangerLastStatus = now;
     Context.pdcActive = 0;
